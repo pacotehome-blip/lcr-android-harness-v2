@@ -338,7 +338,15 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
                     return ApiResult.fail("BT activate: 0 - livraison active sur un autre transport",
                         "ERR_DELIVERY_ACTIVE_ELSEWHERE");
                 }
-                sock = dev.createRfcommSocketToServiceRecord(SPP_UUID);
+                // ✅ 1er déc. 2026 (demande Paul — « manuellement ça fonctionne, pas l'automatique ») : même ouverture que
+                // Configure (btConnectSelected) : cancelDiscovery() d'abord, socket NON sécurisé d'abord (repli sécurisé si
+                // non supporté). Le chemin avec MAC cible, lui, est inchangé.
+                try { BluetoothAdapter adpAuto = btAdapterSafe(); if (adpAuto != null) adpAuto.cancelDiscovery(); } catch (Exception ignored) {}
+                try {
+                    sock = dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                } catch (Exception insecureNonSupporte) {
+                    sock = dev.createRfcommSocketToServiceRecord(SPP_UUID);
+                }
                 sock.connect();
                 InputStream in = sock.getInputStream();
                 OutputStream out = sock.getOutputStream();
@@ -1103,6 +1111,21 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
                 try { LogBus.api(node, "[BT-RECHERCHE] 2e sonde après stabilisation du lien : "
                     + ((serial == null || serial.trim().isEmpty()) ? "toujours illisible" : "série lue")); } catch (Exception ignoredLb) {}
             }
+            // ✅ 1er déc. 2026 (demande Paul) — preuve BD : 69 recherches « sans MAC cible », une seule sonde (#80, ~250 ms
+            // utiles) puis lien fermé ; 2 succès sur 69. Configure, lui, envoie d'abord GetMachineStatus + DeliveryStatus
+            // (échecs ignorés) puis le #80 (750 ms). Ici, pour un transport BT qui ne répond pas à la 1re sonde (et qui
+            // n'a pas déjà eu son repli ci-dessus), on laisse le lien se stabiliser et on retente 2 fois avec la séquence
+            // de Configure avant de conclure « n'est pas un registre ». USB/TCP et le chemin MAC cible : inchangés.
+            if (!(cibleBt || estCleRegistreConnu(transportKey)) && transportKey.startsWith("BT:")
+                    && (serial == null || serial.trim().isEmpty())) {
+                for (int reessai = 1; reessai <= 2 && (serial == null || serial.trim().isEmpty()); reessai++) {
+                    try { Thread.sleep(1500); } catch (InterruptedException ignoredSl2) { Thread.currentThread().interrupt(); break; }
+                    if (!safeIsOpen(io)) break;
+                    serial = probeSerial(io, node, from, true);
+                    try { LogBus.api(node, "[BT-RECHERCHE] sonde de réessai " + reessai + "/2 (séquence Configure) : "
+                        + ((serial == null || serial.trim().isEmpty()) ? "toujours illisible" : "série lue")); } catch (Exception ignoredLb2) {}
+                }
+            }
             if (serial == null || serial.trim().isEmpty()) {
                 attemptOutcome = "ouvert mais #série illisible (registre ne répond pas)";
                 attemptsDetail.put(buildAttemptDetail(transportKey, attemptOutcome, null));
@@ -1792,6 +1815,11 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
     }
 
     private String probeSerial(TransportIo io, int nodeDec, int fromDec) {
+        return probeSerial(io, nodeDec, fromDec, false);
+    }
+
+    /** avecReveil=true : même séquence que la sonde de Configure (état machine + état livraison, échecs ignorés, puis #80 en 750 ms). */
+    private String probeSerial(TransportIo io, int nodeDec, int fromDec, boolean avecReveil) {
         // ✅ FIX (12 août 2026, demande Paul) — même garde que
         // probeRegisterReadable() côté UI : évite un LcpLink concurrent
         // si une session vit déjà pour ce transport+node.
@@ -1811,7 +1839,11 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
         } catch (Exception ignored) {}
         try {
             LcpLink tmp = new LcpLink(io, nodeDec, fromDec, true);
-            byte[] b = tmp.opGetField(80, 500);
+            if (avecReveil) {
+                try { tmp.opGetMachineStatus(); } catch (Exception ignoredRv1) {}
+                try { tmp.opDeliveryStatus(450); } catch (Exception ignoredRv2) {}
+            }
+            byte[] b = tmp.opGetField(80, avecReveil ? 750 : 500);
             if (b == null || b.length == 0) return null;
             return new String(b, java.nio.charset.StandardCharsets.UTF_8).trim();
         } catch (Exception ignored) { return null; }
