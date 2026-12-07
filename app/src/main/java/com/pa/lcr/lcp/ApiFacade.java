@@ -115,6 +115,9 @@ public interface ApiFacade {
         return ApiResult.fail("api_deliveryStatusB: not supported", "NOT_SUPPORTED");
     }
     
+    /** Vrai si une livraison est en cours sur un registre (les impressions et tests sont alors refuses). */
+    default boolean api_isDeliveryActive() { return false; }
+
     default ApiResult api_printerStatus(Integer lcrnode_dec, Integer from_dec, String media, String bt_mac) {
         return ApiResult.fail("api_printerStatus: not supported", "NOT_SUPPORTED");
     }    

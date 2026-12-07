@@ -418,6 +418,61 @@ public synchronized void start() throws Exception {
         return null;
     }
 
+    /**
+     * GET /v1/ready : le registre est-il pret ? Refuse si une livraison est en cours, puis verifie le lien
+     * vers le compteur, la lecture du statut live (Status B) et l'imprimante. Lecture seule, sans connexion
+     * automatique. Appele par le service d'impression avant chaque bon imprime via le registre.
+     */
+    private ApiResult readyLocal() {
+        JSONObject d = new JSONObject();
+        try {
+            d.put("api", 1);
+            if (facade.api_isDeliveryActive()) {
+                d.put("raison", "Une livraison est en cours");
+                return ApiResult.fail("READY: 0 - Une livraison est en cours", "ERR_DELIVERY_ACTIVE", d);
+            }
+            JSONObject body = new JSONObject();
+            String media = resolveMediaDefault(body);
+            String btMac = resolveBtMacDefault(body);
+            d.put("media", media);
+
+            ApiResult m = facade.api_mediaCheck(media, btMac);
+            JSONObject mj = (m != null) ? m.toJson() : new JSONObject();
+            boolean mediaOk = mj.optInt("code", 0) == 1;
+            d.put("lien", mediaOk ? 1 : 0);
+            if (!mediaOk) {
+                String raison = ("lien vers le registre non connecte (" + media + ") " + mj.optString("msg", "")).trim();
+                d.put("raison", raison);
+                return ApiResult.fail("READY: 0 - " + raison, "ERR_NOT_READY", d);
+            }
+
+            ApiResult sb = facade.api_deliveryStatusB(null, null, media, btMac);
+            JSONObject sj = (sb != null) ? sb.toJson() : new JSONObject();
+            boolean sbOk = sj.optInt("code", 0) == 1;
+            d.put("registre", sbOk ? 1 : 0);
+            if (sj.optJSONObject("data") != null) d.put("statusB", sj.optJSONObject("data"));
+            if (!sbOk) {
+                String raison = ("le registre ne repond pas " + sj.optString("err", "") + " " + sj.optString("msg", "")).trim();
+                d.put("raison", raison);
+                return ApiResult.fail("READY: 0 - " + raison, "ERR_NOT_READY", d);
+            }
+
+            ApiResult ps = facade.api_printerStatus(null, null, media, btMac);
+            JSONObject pj = (ps != null) ? ps.toJson() : new JSONObject();
+            boolean psOk = pj.optInt("code", 0) == 1;
+            d.put("imprimante", psOk ? 1 : 0);
+            if (!psOk) {
+                String raison = ("imprimante du registre non prete " + pj.optString("err", "") + " " + pj.optString("msg", "")).trim();
+                d.put("raison", raison);
+                return ApiResult.fail("READY: 0 - " + raison, "ERR_NOT_READY", d);
+            }
+            return ApiResult.ok("READY: 1 - registre pret", d);
+        } catch (Exception e) {
+            try { d.put("raison", String.valueOf(e.getMessage())); } catch (Exception ignored) {}
+            return ApiResult.fail("READY: 0 - " + e.getMessage(), "ERR_NOT_READY", d);
+        }
+    }
+
     private ApiResult pingLocal() {
         JSONObject d = new JSONObject();
         try { d.put("version", "v1"); } catch (Exception ignored) {}
@@ -575,6 +630,11 @@ public synchronized void start() throws Exception {
     // ROUTING
     // =========================
     private ApiResult route(HttpReq req) throws Exception {
+
+        // Pret pour une livraison / une impression (lecture seule, sans connexion automatique)
+        if ("GET".equals(req.method) && "/v1/ready".equals(req.path)) {
+            return readyLocal();
+        }
 
         // Ping (local)
         if ("GET".equals(req.method) && "/v1/ping".equals(req.path)) {
@@ -1148,6 +1208,10 @@ public synchronized void start() throws Exception {
         // service d'impression filgoprint. Corps : lcrnode, [from], [media],
         // [bt_mac], [expected_serial_id], [delay_ms], lines[] (chaines).
         if ("POST".equals(req.method) && "/v1/print/text".equals(req.path)) {
+            // Livraison en cours : on refuse toute impression, sans toucher a la liaison.
+            if (facade.api_isDeliveryActive()) {
+                return ApiResult.fail("Une livraison est en cours", "ERR_DELIVERY_ACTIVE");
+            }
             JSONObject body = safeBody(req.jsonBody());
             Integer nodeDemande = parseNodeDec(body);
             // ✅ AJOUTÉ (10 nov 2026, demande Paul — « une imprimante pour deux registres ») — preuve api_trace :

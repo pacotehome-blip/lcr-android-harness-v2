@@ -2254,6 +2254,9 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
     }
     
     @Override
+    public boolean api_isDeliveryActive() { return isAnyDeliveryActive(); }
+
+    @Override
     public ApiResult api_printerStatus(Integer lcrnode_dec, Integer from_dec, String media, String bt_mac) {
         int node = normNode(lcrnode_dec);
         int from = normFrom(from_dec);
