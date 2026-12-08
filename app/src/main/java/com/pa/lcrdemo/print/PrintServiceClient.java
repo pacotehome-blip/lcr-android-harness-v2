@@ -64,6 +64,24 @@ public final class PrintServiceClient {
         }
     }
 
+    /** Envoie une banniere au service (POST /print-banner) : code, nom, version, actif, sha256 et logo en base64. */
+    public static Result pushBanner(com.pa.lcr.lcp.storage.BanniereImpressionStore.Row b) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("code",       b.code);
+            body.put("name",       b.name);
+            body.put("version",    b.version);
+            body.put("active",     b.active);
+            body.put("logoSha256", b.logoSha256 == null ? "" : b.logoSha256);
+            if (b.logo != null && b.logo.length > 0) {
+                body.put("logoBase64", android.util.Base64.encodeToString(b.logo, android.util.Base64.NO_WRAP));
+            }
+            return formCall("POST", LcrConfig.PRINT_BANNER_URL, body.toString(), b.code);
+        } catch (Exception e) {
+            return new Result(false, false, "Erreur : " + e.getMessage());
+        }
+    }
+
     /** Retire la copie recue d'un formulaire dans le service (DELETE /print-form?code=). */
     public static Result deleteForm(String code) {
         try {

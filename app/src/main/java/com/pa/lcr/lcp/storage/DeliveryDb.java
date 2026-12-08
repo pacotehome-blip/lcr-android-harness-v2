@@ -52,7 +52,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
     //      Dataverse (formulaire_impression avec le PDF en BLOB, banniere_impression avec le logo en BLOB). Dans cette
     //      BD pour etre dans l'export / la sauvegarde de lcr_delivery.db. Les formulaires sont envoyes au service
     //      d'impression (/print-form) ; les bannieres seulement gardees pour plus tard.
-    public static final int DB_VERSION = 34;
+    public static final int DB_VERSION = 35;
 
     private static final String TAG = "DeliveryDb";
 
@@ -89,6 +89,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
         createImprimanteCiterneTable(db);
         createFormulaireImpressionTable(db);
         createBanniereImpressionTable(db);
+        createEnteteUniteTable(db);
         createDemandeSupportTable(db);
         createApiTraceTable(db);
         createDiagnosticEventsView(db);
@@ -330,6 +331,10 @@ public class DeliveryDb extends SQLiteOpenHelper {
             addColumnIfMissing(db, "demande_support", "envoye_dv",     "INTEGER NOT NULL DEFAULT 0");
             addColumnIfMissing(db, "demande_support", "maj_dv",        "INTEGER NOT NULL DEFAULT 0");
             addColumnIfMissing(db, "demande_support", "dv_id",         "TEXT");
+        }
+        // v35 (8 dec 2026, demande Paul) - en-tetes par unite organisationnelle (adresse, telephones, pied de page).
+        if (oldVersion < 35) {
+            createEnteteUniteTable(db);
         }
     }
 
@@ -1030,6 +1035,31 @@ public class DeliveryDb extends SQLiteOpenHelper {
             "footer_text      TEXT," +
             "company          TEXT," +
             "version          TEXT," +
+            "active           INTEGER NOT NULL DEFAULT 1," +
+            "dataverse_id     TEXT," +
+            "dataverse_modified TEXT," +
+            "ts_updated_ms    INTEGER NOT NULL" +
+            ");"
+        );
+    }
+
+    // En-tetes par unite organisationnelle (msdyn_organizationalunit) : adresse, telephones, pied de page. 8 dec 2026.
+    private static void createEnteteUniteTable(SQLiteDatabase db) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS entete_unite (" +
+            "code             TEXT    PRIMARY KEY," +
+            "name             TEXT," +
+            "address_line1    TEXT," +
+            "city             TEXT," +
+            "province         TEXT," +
+            "postal_code      TEXT," +
+            "phone            TEXT," +
+            "tollfree_phone   TEXT," +
+            "footer_line1     TEXT," +
+            "footer_line2     TEXT," +
+            "code_pa          TEXT," +
+            "reference_erp    TEXT," +
+            "map_key          TEXT," +
             "active           INTEGER NOT NULL DEFAULT 1," +
             "dataverse_id     TEXT," +
             "dataverse_modified TEXT," +

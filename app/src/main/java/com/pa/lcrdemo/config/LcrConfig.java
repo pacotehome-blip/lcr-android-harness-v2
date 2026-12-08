@@ -39,6 +39,8 @@ public class LcrConfig {
     public static final String PRINT_SERVICE_TOKEN = "filgo-fsm-print-2026";
     /** Route du service pour la table locale des formulaires (copie de filgo_print_forms). 30 oct 2026. */
     public static final String PRINT_FORM_URL      = "http://127.0.0.1:9182/print-form";
+    /** Route du service pour la table locale des bannieres (copie de gs_filgo_banniere). 8 dec 2026. */
+    public static final String PRINT_BANNER_URL    = "http://127.0.0.1:9182/print-banner";
     /**
      * Noms Dataverse (jeu d'entites, partie de l'URL /api/data/v9.2/<nom>) des tables d'impression. A CONFIRMER
      * a la creation des tables : tant qu'une table n'existe pas (HTTP 404), la synchronisation l'ignore.
@@ -47,7 +49,9 @@ public class LcrConfig {
     // 9 nov 2026 : noms LOGIQUES des vraies tables ; le jeu d'entites, la cle et les valeurs de choix sont
     // decouverts dans Dataverse a l'execution (voir PrintDataverseSync.meta).
     public static final String DV_PRINT_FORMS_TABLE    = "filgo_formulairepdf";
-    public static final String DV_PRINT_HEADERS_TABLE  = "filgo_documentheader";
+    // 8 dec 2026 : bannieres (logos) = gs_filgo_banniere ; en-tetes (adresse, telephones, pied de page) = unite organisationnelle.
+    public static final String DV_PRINT_BANNERS_TABLE  = "gs_filgo_banniere";
+    public static final String DV_PRINT_ORGUNITS_TABLE = "msdyn_organizationalunit";
     public static final String DV_PRINT_PRINTERS_TABLE = "filgo_imprimante";
     public static final String DV_PRINT_COMMANDS_TABLE = "filgo_commandesdimpression";
 

@@ -5,6 +5,7 @@ import android.util.Log;
 
 import com.pa.lcr.lcp.log.LogBus;
 import com.pa.lcr.lcp.storage.BanniereImpressionStore;
+import com.pa.lcr.lcp.storage.EnteteUniteStore;
 import com.pa.lcr.lcp.storage.FormulaireImpressionStore;
 import com.pa.lcr.lcp.storage.ImprimanteCiterneStore;
 import com.pa.lcrdemo.config.LcrConfig;
@@ -30,7 +31,8 @@ import java.util.Set;
  * d'impression (/print-form, /truck-printer).
  *
  *   filgo_formulairepdf  Dataverse -> local -> service   (code, nom, format, version, manifest, pdfsha256, pdf)
- *   filgo_documentheader Dataverse -> local              (en-tetes ; pas encore de route cote service)
+ *   gs_filgo_banniere    Dataverse -> local -> service  (bannieres/logos ; route /print-banner)
+ *   msdyn_organizationalunit Dataverse -> local         (en-tetes par unite : adresse, telephones, pied de page)
  *   filgo_imprimante     local <-> Dataverse, local -> service  (citerne + btmac + modele)
  *
  * Filgo-Registre est le seul lien entre Dataverse et le service d'impression. Dataverse a raison, SAUF pour une
@@ -183,6 +185,8 @@ public final class PrintDataverseSync {
     /** Dataverse d'abord (si un jeton est fourni), puis le service. Ne leve jamais d'exception. */
     public static void syncAll(Context ctx, String accessToken) {
         if (accessToken != null && !accessToken.isEmpty()) {
+            try { lireBannieres(ctx, accessToken); }
+            catch (Exception e) { journal("bannieres: lecture Dataverse ERR " + e.getMessage()); }
             try { lireEntetes(ctx, accessToken); }
             catch (Exception e) { journal("en-tetes: lecture Dataverse ERR " + e.getMessage()); }
             try { lireFormulaires(ctx, accessToken); }
@@ -199,6 +203,8 @@ public final class PrintDataverseSync {
         catch (Exception e) { journal("formulaires: envoi au service ERR " + e.getMessage()); }
         try { envoyerImprimantesAuService(ctx); }
         catch (Exception e) { journal("imprimantes: envoi au service ERR " + e.getMessage()); }
+        try { envoyerBannieresAuService(ctx); }
+        catch (Exception e) { journal("bannieres: envoi au service ERR " + e.getMessage()); }
     }
 
     // ------------------------------------------------------------------ Dataverse -> formulaires
@@ -332,63 +338,118 @@ public final class PrintDataverseSync {
         }
     }
 
-    // ------------------------------------------------------------------ Dataverse -> en-tetes (filgo_documentheader)
+    // ------------------------------------------------------------------ Dataverse -> bannieres (gs_filgo_banniere)
 
-    private static void lireEntetes(Context ctx, String token) throws Exception {
+    /**
+     * Bannieres (logos) : gs_filgo_banniere -> table locale banniere_impression. Code = filgo_code_e1 (minuscules) ;
+     * une ligne sans code est gardee sous son identifiant Dataverse. Logo = colonne image filgo_image.
+     */
+    private static void lireBannieres(Context ctx, String token) throws Exception {
         Meta m;
-        try { m = meta(ctx, token, LcrConfig.DV_PRINT_HEADERS_TABLE); }
+        try { m = meta(ctx, token, LcrConfig.DV_PRINT_BANNERS_TABLE); }
         catch (TableAbsente e) {
-            journal("en-tetes: table " + LcrConfig.DV_PRINT_HEADERS_TABLE + " absente de Dataverse : ignoree");
+            journal("bannieres: table " + LcrConfig.DV_PRINT_BANNERS_TABLE + " absente de Dataverse : ignoree");
             return;
         }
         String org = LcrConfig.getDataverseUrl(ctx);
         String url = org + "/api/data/v9.2/" + m.set + "?$select=" + m.idAttr
-                + ",filgo_key,filgo_companyname,filgo_address,filgo_city,filgo_stateprovince,filgo_postalcode,"
-                + "filgo_phone,filgo_tollfreenumber,filgo_revision,modifiedon,statecode,versionnumber";
+                + ",filgo_code_e1,gs_name,gs_mapkey,modifiedon,statecode,versionnumber";
         List<JSONObject> rows;
         try { rows = lireToutesLesLignes(url, token); }
-        catch (TableAbsente e) { journal("en-tetes: table " + m.set + " absente de Dataverse : ignoree"); return; }
+        catch (TableAbsente e) { journal("bannieres: table " + m.set + " absente de Dataverse : ignoree"); return; }
         BanniereImpressionStore store = new BanniereImpressionStore(ctx);
         Set<String> codes = new HashSet<>();
-        int nouvelles = 0;
+        int nouvelles = 0, sansCode = 0, sansLogo = 0;
         for (JSONObject r : rows) {
-            String code = BanniereImpressionStore.keyOf(str(r, "filgo_key"));
+            String id = str(r, m.idAttr);
+            String code = BanniereImpressionStore.keyOf(str(r, "filgo_code_e1"));
+            if (code.isEmpty()) { code = BanniereImpressionStore.keyOf(id); sansCode++; }
             if (code.isEmpty()) continue;
             codes.add(code);
             BanniereImpressionStore.Row n = new BanniereImpressionStore.Row();
             n.code = code;
-            n.name = str(r, "filgo_companyname");
-            n.addressLine1 = str(r, "filgo_address");
-            n.city = str(r, "filgo_city");
-            n.province = str(r, "filgo_stateprovince");
-            n.postalCode = str(r, "filgo_postalcode");
-            n.phone = str(r, "filgo_phone");
-            n.tollFreePhone = str(r, "filgo_tollfreenumber");
-            // TPS / TVQ / pied de page : pas dans Dataverse pour l'instant (decision 9 nov : ajoutes localement).
-            n.version = str(r, "filgo_revision");
+            n.name = str(r, "gs_name");
+            n.version = versionNumber(r);
             n.active = r.optInt("statecode", 0) == 0;
-            n.dataverseId = str(r, m.idAttr);
+            n.dataverseId = id;
             n.dataverseModified = versionNumber(r);
             BanniereImpressionStore.Row old = store.get(code);
-            boolean inchange = old != null && old.dataverseModified.equals(n.dataverseModified) && old.version.equals(n.version);
-            if (inchange) continue;
+            boolean inchange = old != null && old.dataverseModified.equals(n.dataverseModified)
+                    && old.version.equals(n.version) && old.active == n.active;
+            if (inchange) { if (old.logo == null) sansLogo++; continue; }
             if (old != null) { n.taxInfo = old.taxInfo; n.footerText = old.footerText; n.company = old.company; }
             if (n.active) {
                 try {
-                    byte[] logo = telecharger(org + "/api/data/v9.2/" + m.set + "(" + n.dataverseId + ")/filgo_logo/$value", token);
+                    byte[] logo = telecharger(org + "/api/data/v9.2/" + m.set + "(" + id + ")/filgo_image/$value?size=full", token);
                     if (logo != null && logo.length > 0) { n.logo = logo; n.logoSha256 = sha256(logo); }
                 } catch (Exception e) {
-                    journal("en-tetes: logo de " + code + " non lu : " + e.getMessage());
+                    journal("bannieres: logo de " + code + " non lu : " + e.getMessage());
                     if (old != null) { n.logo = old.logo; n.logoSha256 = old.logoSha256; }
                 }
             }
+            if (n.logo == null) sansLogo++;
             if (store.upsertFromDataverse(n)) nouvelles++;
         }
         int retirees = 0;
         for (BanniereImpressionStore.Row l : store.listAll()) {
             if (!codes.contains(l.code)) { store.delete(l.code); retirees++; }
         }
-        journal("en-tetes: Dataverse lu (" + rows.size() + " ligne(s), " + nouvelles + " nouvelle(s)/modifiee(s), " + retirees + " retiree(s))");
+        journal("bannieres: Dataverse lu (" + rows.size() + " ligne(s), " + nouvelles + " nouvelle(s)/modifiee(s), "
+                + retirees + " retiree(s), " + sansCode + " sans code, " + sansLogo + " sans logo)");
+    }
+
+    // ------------------------------------------------------------------ Dataverse -> en-tetes (msdyn_organizationalunit)
+
+    /** En-tetes : adresse, telephones et pied de page de l'unite organisationnelle -> table locale entete_unite. */
+    private static void lireEntetes(Context ctx, String token) throws Exception {
+        Meta m;
+        try { m = meta(ctx, token, LcrConfig.DV_PRINT_ORGUNITS_TABLE); }
+        catch (TableAbsente e) {
+            journal("en-tetes: table " + LcrConfig.DV_PRINT_ORGUNITS_TABLE + " absente de Dataverse : ignoree");
+            return;
+        }
+        String org = LcrConfig.getDataverseUrl(ctx);
+        String url = org + "/api/data/v9.2/" + m.set + "?$select=" + m.idAttr
+                + ",msdyn_name,gs_codeduniteorganisationnelle,gs_addressline1,gs_addresscity,gs_addressstateorprovince,"
+                + "gs_addresspostalcode,gs_headerline1,gs_headerline2,gs_footerline1,gs_footerline2,filgo_codepa,"
+                + "filgo_referenceerp,gs_mapkey,modifiedon,statecode,versionnumber";
+        List<JSONObject> rows;
+        try { rows = lireToutesLesLignes(url, token); }
+        catch (TableAbsente e) { journal("en-tetes: table " + m.set + " absente de Dataverse : ignoree"); return; }
+        EnteteUniteStore store = new EnteteUniteStore(ctx);
+        Set<String> codes = new HashSet<>();
+        int nouvelles = 0, sansCode = 0;
+        for (JSONObject r : rows) {
+            String id = str(r, m.idAttr);
+            String code = EnteteUniteStore.keyOf(str(r, "gs_codeduniteorganisationnelle"));
+            if (code.isEmpty()) { code = EnteteUniteStore.keyOf(id); sansCode++; }
+            if (code.isEmpty()) continue;
+            codes.add(code);
+            EnteteUniteStore.Row n = new EnteteUniteStore.Row();
+            n.code = code;
+            n.name = str(r, "msdyn_name");
+            n.addressLine1 = str(r, "gs_addressline1");
+            n.city = str(r, "gs_addresscity");
+            n.province = str(r, "gs_addressstateorprovince");
+            n.postalCode = str(r, "gs_addresspostalcode");
+            n.phone = str(r, "gs_headerline1");
+            n.tollFreePhone = str(r, "gs_headerline2");
+            n.footerLine1 = str(r, "gs_footerline1");
+            n.footerLine2 = str(r, "gs_footerline2");
+            n.codePa = str(r, "filgo_codepa");
+            n.referenceErp = str(r, "filgo_referenceerp");
+            n.mapKey = str(r, "gs_mapkey");
+            n.active = r.optInt("statecode", 0) == 0;
+            n.dataverseId = id;
+            n.dataverseModified = versionNumber(r);
+            if (store.upsertFromDataverse(n)) nouvelles++;
+        }
+        int retirees = 0;
+        for (EnteteUniteStore.Row l : store.listAll()) {
+            if (!codes.contains(l.code)) { store.delete(l.code); retirees++; }
+        }
+        journal("en-tetes: Dataverse lu (" + rows.size() + " ligne(s), " + nouvelles + " nouvelle(s)/modifiee(s), "
+                + retirees + " retiree(s), " + sansCode + " sans code)");
     }
 
     // ------------------------------------------------------------------ imprimantes : Dataverse <-> local
@@ -553,6 +614,27 @@ public final class PrintDataverseSync {
     }
 
     // ------------------------------------------------------------------ tables locales -> service d'impression
+
+    /** Envoie au service toutes les bannieres (POST /print-banner) ; le service garde son logo si le sha256 est inchange. */
+    public static String envoyerBannieresAuService(Context ctx) {
+        BanniereImpressionStore store = new BanniereImpressionStore(ctx);
+        List<BanniereImpressionStore.Row> toutes = store.listAll();
+        if (toutes.isEmpty()) return "Aucune banniere a envoyer au service.";
+        int ok = 0, err = 0;
+        String dernier = "";
+        for (BanniereImpressionStore.Row b : toutes) {
+            PrintServiceClient.Result res = PrintServiceClient.pushBanner(b);
+            if (res.ok) ok++;
+            else {
+                err++;
+                dernier = res.message;
+                if (res.message.contains("injoignable")) break;
+            }
+        }
+        String resume = ok + " banniere(s) envoyee(s) au service" + (err > 0 ? ", " + err + " en erreur (" + dernier + ")" : "");
+        journal("bannieres: " + resume);
+        return resume;
+    }
 
     /** Envoie au service les imprimantes pas encore SENT (POST /truck-printer). */
     public static String envoyerImprimantesAuService(Context ctx) {
