@@ -99,7 +99,7 @@ public class BanniereImpressionStore {
         r.code = keyOf(r.code);
         Row old = get(r.code);
         if (old != null && old.dataverseModified.equals(r.dataverseModified) && old.version.equals(r.version)
-                && old.active == r.active) return false;
+                && old.active == r.active && old.logoSha256.equals(r.logoSha256)) return false;
         ContentValues cv = new ContentValues();
         cv.put("code", r.code);
         cv.put("name", r.name);

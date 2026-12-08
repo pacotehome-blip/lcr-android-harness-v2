@@ -359,7 +359,7 @@ public final class PrintDataverseSync {
         catch (TableAbsente e) { journal("bannieres: table " + m.set + " absente de Dataverse : ignoree"); return; }
         BanniereImpressionStore store = new BanniereImpressionStore(ctx);
         Set<String> codes = new HashSet<>();
-        int nouvelles = 0, sansCode = 0, sansLogo = 0;
+        int nouvelles = 0, sansCode = 0, sansLogo = 0, diag = 0;
         for (JSONObject r : rows) {
             String id = str(r, m.idAttr);
             String code = BanniereImpressionStore.keyOf(str(r, "filgo_code_e1"));
@@ -376,12 +376,14 @@ public final class PrintDataverseSync {
             BanniereImpressionStore.Row old = store.get(code);
             boolean inchange = old != null && old.dataverseModified.equals(n.dataverseModified)
                     && old.version.equals(n.version) && old.active == n.active;
-            if (inchange) { if (old.logo == null) sansLogo++; continue; }
+            // Ligne inchangee : on ne retelecharge que si le logo manque (un 1er essai a pu echouer ou preceder l'ajout de l'image).
+            if (inchange && old.logo != null) continue;
             if (old != null) { n.taxInfo = old.taxInfo; n.footerText = old.footerText; n.company = old.company; }
             if (n.active) {
                 try {
                     byte[] logo = telecharger(org + "/api/data/v9.2/" + m.set + "(" + id + ")/filgo_image/$value?size=full", token);
                     if (logo != null && logo.length > 0) { n.logo = logo; n.logoSha256 = sha256(logo); }
+                    else if (diag++ < 5) journal("bannieres: logo de " + code + " vide (HTTP " + dernierHttp + ")");
                 } catch (Exception e) {
                     journal("bannieres: logo de " + code + " non lu : " + e.getMessage());
                     if (old != null) { n.logo = old.logo; n.logoSha256 = old.logoSha256; }
@@ -771,6 +773,9 @@ public final class PrintDataverseSync {
     }
 
     /** Telecharge le contenu d'une colonne fichier/image. null si la colonne est vide (204 ou 404 sur la colonne). */
+    /** Dernier code HTTP de telecharger() : sert a expliquer un logo absent dans le journal. */
+    private static volatile int dernierHttp = 0;
+
     private static byte[] telecharger(String urlStr, String token) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         try {
@@ -781,6 +786,7 @@ public final class PrintDataverseSync {
             conn.setRequestProperty("OData-MaxVersion", "4.0");
             conn.setRequestProperty("OData-Version", "4.0");
             int code = conn.getResponseCode();
+            dernierHttp = code;
             if (code == 200) return lire(conn.getInputStream());
             if (code == 204 || code == 404) return null;
             throw new RuntimeException("HTTP " + code + ": " + corpsErreur(conn));
