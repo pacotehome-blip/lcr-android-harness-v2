@@ -102,6 +102,18 @@ public class PrinterConfigActivity extends Activity {
         });
         root.addView(formsBtn);
 
+        // Bannieres (logos) : relit Dataverse puis rend la table du service identique a celle du registre.
+        Button bannersBtn = new Button(this);
+        bannersBtn.setText("🖼 Synchroniser les bannières (logos)");
+        bannersBtn.setOnClickListener(v -> {
+            status.setText("Synchronisation des bannières…");
+            withToken(token -> {
+                final String resume = com.pa.lcrdemo.dataverse.PrintDataverseSync.synchroniserBannieres(this, token);
+                ui.post(() -> status.setText(resume));
+            });
+        });
+        root.addView(bannersBtn);
+
         status = new TextView(this);
         status.setTextSize(13);
         status.setPadding(0, dp(8), 0, dp(4));

@@ -40,7 +40,9 @@ final class BanniereSeed {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.getJSONObject(i);
             String code = BanniereImpressionStore.keyOf(o.optString("code", ""));
-            if (code.isEmpty() || store.get(code) != null) continue;
+            // Le code de reference est filgo_code_e1 : une banniere sans code (GUID) n'est pas chargee.
+            if (code.isEmpty() || code.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                    || store.get(code) != null) continue;
             BanniereImpressionStore.Row r = new BanniereImpressionStore.Row();
             r.code = code;
             r.name = o.optString("name", "");

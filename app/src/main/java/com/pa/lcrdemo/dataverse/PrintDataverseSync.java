@@ -368,8 +368,12 @@ public final class PrintDataverseSync {
         for (JSONObject r : rows) {
             String id = str(r, m.idAttr);
             String code = BanniereImpressionStore.keyOf(str(r, "filgo_code_e1"));
-            if (code.isEmpty()) { code = BanniereImpressionStore.keyOf(id); sansCode++; }
-            if (code.isEmpty()) continue;
+            // La cle est le code (filgo_code_e1), jamais le GUID (different entre dev et prod).
+            if (code.isEmpty()) {
+                sansCode++;
+                journal("bannieres: \"" + str(r, "gs_name") + "\" n'a pas de filgo_code_e1 : ignoree");
+                continue;
+            }
             codes.add(code);
             BanniereImpressionStore.Row n = new BanniereImpressionStore.Row();
             n.code = code;
@@ -623,25 +627,69 @@ public final class PrintDataverseSync {
 
     // ------------------------------------------------------------------ tables locales -> service d'impression
 
-    /** Envoie au service toutes les bannieres (POST /print-banner) ; le service garde son logo si le sha256 est inchange. */
+    /**
+     * Rend la table du service identique a celle du registre : lit d'abord la table du service (GET /print-banner),
+     * puis envoie seulement les lignes absentes ou dont le sha256 du logo / la version / l'etat different,
+     * et retire celles que le registre n'a plus. Un logo deja au service n'est jamais efface par une ligne sans logo.
+     */
     public static String envoyerBannieresAuService(Context ctx) {
         BanniereImpressionStore store = new BanniereImpressionStore(ctx);
         List<BanniereImpressionStore.Row> toutes = store.listAll();
-        if (toutes.isEmpty()) return "Aucune banniere a envoyer au service.";
-        int ok = 0, err = 0;
+        if (toutes.isEmpty()) return "Aucune banniere dans le registre.";
+        java.util.Map<String, JSONObject> service = PrintServiceClient.listBanners();
+        if (service == null) {
+            String r = "Service d'impression injoignable : bannieres non synchronisees.";
+            journal("bannieres: " + r);
+            return r;
+        }
+        int envoyees = 0, aJour = 0, retirees = 0, err = 0;
         String dernier = "";
+        Set<String> locaux = new HashSet<>();
         for (BanniereImpressionStore.Row b : toutes) {
+            locaux.add(b.code);
+            JSONObject s = service.get(b.code);
+            boolean aLogo = b.logo != null && b.logo.length > 0;
+            boolean aEnvoyer;
+            if (s == null) {
+                aEnvoyer = true;
+            } else if (!aLogo) {
+                // pas de logo ici : on ne touche pas a celui du service, sauf si l'etat (actif) a change
+                aEnvoyer = s.optBoolean("active", true) != b.active;
+            } else {
+                aEnvoyer = !s.optBoolean("hasLogo", false)
+                        || !b.logoSha256.equals(s.optString("logoSha256", ""))
+                        || s.optBoolean("active", true) != b.active
+                        || !b.version.equals(s.optString("version", ""));
+            }
+            if (!aEnvoyer) { aJour++; continue; }
             PrintServiceClient.Result res = PrintServiceClient.pushBanner(b);
-            if (res.ok) ok++;
+            if (res.ok) envoyees++;
             else {
                 err++;
                 dernier = res.message;
                 if (res.message.contains("injoignable")) break;
             }
         }
-        String resume = ok + " banniere(s) envoyee(s) au service" + (err > 0 ? ", " + err + " en erreur (" + dernier + ")" : "");
+        for (String code : service.keySet()) {
+            if (code.isEmpty() || locaux.contains(code)) continue;
+            if (PrintServiceClient.deleteBanner(code).ok) retirees++;
+        }
+        String resume = toutes.size() + " banniere(s) : " + envoyees + " envoyee(s), " + aJour + " deja a jour, "
+                + retirees + " retiree(s) du service" + (err > 0 ? ", " + err + " en erreur (" + dernier + ")" : "");
         journal("bannieres: " + resume);
         return resume;
+    }
+
+    /** Bouton "Synchroniser les bannieres" : relit Dataverse (si jeton) puis rend la table du service identique. */
+    public static String synchroniserBannieres(Context ctx, String accessToken) {
+        String lecture = "";
+        if (accessToken != null && !accessToken.isEmpty()) {
+            try { lireBannieres(ctx, accessToken); }
+            catch (Exception e) { lecture = " (lecture Dataverse en erreur : " + e.getMessage() + ")"; journal("bannieres: lecture Dataverse ERR " + e.getMessage()); }
+        } else {
+            lecture = " (pas de jeton Dataverse : table du registre telle quelle)";
+        }
+        return envoyerBannieresAuService(ctx) + lecture;
     }
 
     /** Envoie au service les imprimantes pas encore SENT (POST /truck-printer). */

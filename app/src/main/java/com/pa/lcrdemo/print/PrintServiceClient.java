@@ -73,10 +73,49 @@ public final class PrintServiceClient {
             body.put("version",    b.version);
             body.put("active",     b.active);
             body.put("logoSha256", b.logoSha256 == null ? "" : b.logoSha256);
+            body.put("dataverseId", b.dataverseId == null ? "" : b.dataverseId);
             if (b.logo != null && b.logo.length > 0) {
                 body.put("logoBase64", android.util.Base64.encodeToString(b.logo, android.util.Base64.NO_WRAP));
             }
             return formCall("POST", LcrConfig.PRINT_BANNER_URL, body.toString(), b.code);
+        } catch (Exception e) {
+            return new Result(false, false, "Erreur : " + e.getMessage());
+        }
+    }
+
+    /**
+     * Lit la table des bannieres du service (GET /print-banner) : code -> ligne (version, active, logoSha256, hasLogo).
+     * @return null si le service est injoignable ou refuse la requete.
+     */
+    public static java.util.Map<String, JSONObject> listBanners() {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(LcrConfig.PRINT_BANNER_URL).openConnection();
+            try {
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("X-App-Token", LcrConfig.PRINT_SERVICE_TOKEN);
+                if (conn.getResponseCode() != 200) return null;
+                String resp = readAll(conn.getInputStream());
+                org.json.JSONArray a = new JSONObject(resp).optJSONArray("data");
+                java.util.Map<String, JSONObject> m = new java.util.HashMap<>();
+                if (a != null) for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o != null) m.put(o.optString("code", ""), o);
+                }
+                return m;
+            } finally { conn.disconnect(); }
+        } catch (Exception e) {
+            Log.w(TAG, "listBanners ERR: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Retire une banniere du service (DELETE /print-banner?code=). */
+    public static Result deleteBanner(String code) {
+        try {
+            return formCall("DELETE", LcrConfig.PRINT_BANNER_URL + "?code="
+                    + java.net.URLEncoder.encode(code, "UTF-8"), null, code);
         } catch (Exception e) {
             return new Result(false, false, "Erreur : " + e.getMessage());
         }
