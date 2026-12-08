@@ -184,6 +184,11 @@ public final class PrintDataverseSync {
 
     /** Dataverse d'abord (si un jeton est fourni), puis le service. Ne leve jamais d'exception. */
     public static void syncAll(Context ctx, String accessToken) {
+        // Chargement initial des bannieres (export Dataverse du 8 dec 2026) : seulement les codes absents.
+        try {
+            int n = BanniereSeed.charger(ctx);
+            if (n > 0) journal("bannieres: " + n + " ligne(s) chargee(s) depuis l'export initial");
+        } catch (Exception e) { journal("bannieres: chargement initial ERR " + e.getMessage()); }
         if (accessToken != null && !accessToken.isEmpty()) {
             try { lireBannieres(ctx, accessToken); }
             catch (Exception e) { journal("bannieres: lecture Dataverse ERR " + e.getMessage()); }
@@ -386,8 +391,9 @@ public final class PrintDataverseSync {
                     else if (diag++ < 5) journal("bannieres: logo de " + code + " vide (HTTP " + dernierHttp + ")");
                 } catch (Exception e) {
                     journal("bannieres: logo de " + code + " non lu : " + e.getMessage());
-                    if (old != null) { n.logo = old.logo; n.logoSha256 = old.logoSha256; }
                 }
+                // Dataverse n'a rien donne : on garde le logo deja present (ex. miniature de l'export initial).
+                if (n.logo == null && old != null && old.logo != null) { n.logo = old.logo; n.logoSha256 = old.logoSha256; }
             }
             if (n.logo == null) sansLogo++;
             if (store.upsertFromDataverse(n)) nouvelles++;
