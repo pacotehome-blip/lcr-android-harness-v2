@@ -243,7 +243,7 @@ public class DeliveryLogStore {
                                 String name = c.getString(nameCol);
                                 long dateMs = c.getLong(dateCol) * 1000L;
                                 Uri fileUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(id));
-                                groupBackupFile(byTimestamp, name, dateMs, fileUri);
+                                groupBackupFile(ctx, byTimestamp, name, dateMs, fileUri);
                             }
                         }
                     }
@@ -253,7 +253,7 @@ public class DeliveryLogStore {
                             name.startsWith("filgo_support_backup_") && name.endsWith(".db"));
                     if (matches != null) {
                         java.util.Arrays.sort(matches, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                        for (File f : matches) groupBackupFile(byTimestamp, f.getName(), f.lastModified(), f);
+                        for (File f : matches) groupBackupFile(ctx, byTimestamp, f.getName(), f.lastModified(), f);
                     }
                 }
             } catch (Exception e) {
@@ -265,7 +265,7 @@ public class DeliveryLogStore {
                 Object lcrH = v[0];
                 Object statusH = v[1];
                 long dateMs = (long) v[2];
-                String label = (lcrH != null && statusH != null) ? "Complet (2 BD)"
+                String label = (lcrH != null && statusH != null) ? "Complet (2 BD) [" + NomBd.etiquette(ctx).toUpperCase(java.util.Locale.ROOT) + "]"
                         : (lcrH != null ? "⚠ lcr_delivery.db seulement" : "⚠ filgo_delivery_status.db seulement");
                 out.add(new BackupInfo(label, dateMs, lcrH, statusH));
             }
@@ -274,7 +274,7 @@ public class DeliveryLogStore {
         }, "SupportBackupList").start();
     }
 
-    private static void groupBackupFile(java.util.Map<String, Object[]> byTimestamp,
+    private static void groupBackupFile(Context ctx, java.util.Map<String, Object[]> byTimestamp,
             String fileName, long dateMs, Object handle) {
         String ts;
         boolean isLcr;
@@ -286,6 +286,16 @@ public class DeliveryLogStore {
             isLcr = false;
         } else {
             return; // ancien format (avant ce fix) — ignoré, pas de paire fiable à reconstruire
+        }
+        // 10 dec 2026 (un fichier SQLite par environnement) : on ne propose que les sauvegardes de
+        // l'environnement courant (nom "..._<env>_<horodatage>.db"). Une sauvegarde sans etiquette
+        // (horodatage seul) date d'avant ce changement : c'est DEV. Evite de restaurer une base QA/PROD
+        // dans un autre environnement.
+        String env = NomBd.etiquette(ctx);
+        if (ts.matches("\\d+")) {
+            if (!"dev".equals(env)) return;
+        } else if (!ts.startsWith(env + "_")) {
+            return;
         }
         Object[] entry = byTimestamp.computeIfAbsent(ts, k -> new Object[]{null, null, dateMs});
         if (isLcr) entry[0] = handle; else entry[1] = handle;

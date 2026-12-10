@@ -19,6 +19,15 @@ public final class NomBd {
 
     private NomBd() {}
 
+    /** Etiquette lisible de l'environnement courant, toujours renseignee : "dev", "qa", "staging", "prod". */
+    public static String etiquette(Context ctx) {
+        String env = null;
+        try { env = LcrConfig.getEnvironmentName(ctx); } catch (Exception ignored) {}
+        if (env == null) return "dev";
+        String e = env.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return e.isEmpty() ? "dev" : e;
+    }
+
     /** Nom de fichier pour la base "base" (ex. "lcr_delivery.db") dans l'environnement courant. */
     public static String pour(Context ctx, String base) {
         String env;

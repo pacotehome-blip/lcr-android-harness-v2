@@ -1448,8 +1448,8 @@ public class MainActivity extends AppCompatActivity {
                         // Legacy). Le vidage de log_bus_event n'a lieu
                         // qu'après le succès des DEUX sauvegardes.
                         final String stamp = String.valueOf(System.currentTimeMillis());
-                        final String lcrBackupName = "filgo_support_backup_lcr_" + stamp + ".db";
-                        final String statusBackupName = "filgo_support_backup_status_" + stamp + ".db";
+                        final String lcrBackupName = "filgo_support_backup_lcr_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + stamp + ".db";
+                        final String statusBackupName = "filgo_support_backup_status_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + stamp + ".db";
                         final boolean[] lcrOk = {false};
                         final boolean[] statusOk = {false};
                         final String[] statusDetail = {""};
@@ -6290,12 +6290,12 @@ private void scanUsb() {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            String name = "lcr_delivery_" + utcStamp() + ".db";
+            String name = "lcr_delivery_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
             deliveryStore.backupDbToDownloadsAsync(this, name, (ok, fileName, detail) -> {
                 if (ok) toast("Backup OK (Downloads): " + fileName);
                 else toast("Backup FAIL: " + fileName + " " + detail);
             });
-            String statusName = "filgo_delivery_status_" + utcStamp() + ".db";
+            String statusName = "filgo_delivery_status_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
             backupRawDbToDownloadsQ(LcrDeliveryStatusDb.DB_NAME, statusName, (ok, fileName, detail) -> {
                 if (ok) toast("Backup OK (Downloads): " + fileName);
                 else android.util.Log.w("MainActivity", "Backup filgo_delivery_status.db FAIL: " + detail);
@@ -6303,12 +6303,12 @@ private void scanUsb() {
         } else {
 		// Android 9 et - : tenter Downloads si permission accordée, sinon demander permission puis fallback dossier
 		if (ensureLegacyStoragePermissionForDownloads(true)) {
-			String name = "lcr_delivery_" + utcStamp() + ".db";
+			String name = "lcr_delivery_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
 			deliveryStore.backupDbToDownloadsAsync(this, name, (ok, fileName, detail) -> {
 				if (ok) toast("Backup OK (Downloads): " + fileName);
 				else toast("Backup FAIL: " + fileName + " " + detail);
 			});
-			String statusName = "filgo_delivery_status_" + utcStamp() + ".db";
+			String statusName = "filgo_delivery_status_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
 			backupRawDbToDownloadsLegacy(LcrDeliveryStatusDb.DB_NAME, statusName, (ok, fileName, detail) -> {
 				if (ok) toast("Backup OK (Downloads): " + fileName);
 				else android.util.Log.w("MainActivity", "Backup filgo_delivery_status.db FAIL: " + detail);
@@ -6460,7 +6460,7 @@ private void scanUsb() {
 
             if (deliveryStore != null) deliveryStore.checkpointWalBestEffort();
 
-            String name = "lcr_delivery_" + utcStamp() + ".db";
+            String name = "lcr_delivery_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
             DocumentFile dir = DocumentFile.fromTreeUri(this, dirUri);
             if (dir == null || !dir.canWrite()) {
                 toast("Backup FAIL: dossier non accessible en écriture");
@@ -6495,7 +6495,7 @@ private void scanUsb() {
             // (LcrDeliveryStatusDb) — jusqu'ici seul DeliveryDb était exporté ici,
             // donc les tables de LcrDeliveryStatusDb (totaux NET/GROSS par WO)
             // n'apparaissaient jamais dans le backup.
-            String statusName = "filgo_delivery_status_" + utcStamp() + ".db";
+            String statusName = "filgo_delivery_status_" + com.pa.lcr.lcp.storage.NomBd.etiquette(MainActivity.this) + "_" + utcStamp() + ".db";
             boolean statusOk = copyRawDbToDir(dir, LcrDeliveryStatusDb.DB_NAME, statusName);
 
             toast("Backup OK (dossier choisi): " + name

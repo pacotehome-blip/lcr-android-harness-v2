@@ -524,7 +524,9 @@ final class SupportRequestDialog {
             final boolean avecAudio = enregistre && fichierAudio != null && fichierAudio.exists();
             final ArrayList<File> medias = new ArrayList<>(photos);
             if (video != null) medias.add(video);
-            final String contexteTotal = contexte + livraison;
+            // 10 dec 2026 (demande Paul) : l'environnement (DEV / QA / STAGING / PROD) et l'URL Dataverse figurent
+            // dans toute demande de support (journal, courriel, Teams, ligne Dataverse).
+            final String contexteTotal = "Environnement : " + com.pa.lcrdemo.config.LcrConfig.getSummary(act) + "\n" + contexte + livraison;
             // Le journal peut être gros : écrit hors du fil UI.
             new Thread(() -> {
                 try {
@@ -551,7 +553,7 @@ final class SupportRequestDialog {
                     if (!lienSoti.isEmpty()) corps.append("\nLien SOTI : ").append(lienSoti);
                     final long envoyeLe = System.currentTimeMillis();
                     final String reference = "SUP-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date(envoyeLe));
-                    final String sujet = "[" + reference + "] Support Filgo-Registre — " + SimplifiedUiState.nomTablette(act)
+                    final String sujet = "[" + reference + "][" + com.pa.lcr.lcp.storage.NomBd.etiquette(act).toUpperCase(Locale.ROOT) + "] Support Filgo-Registre — " + SimplifiedUiState.nomTablette(act)
                             + " — WO " + (wo.isEmpty() ? "—" : wo)
                             + " — #" + serie + " Node " + node;
 
