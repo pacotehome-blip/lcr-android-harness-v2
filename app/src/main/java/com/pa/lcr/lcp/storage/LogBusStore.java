@@ -40,7 +40,11 @@ public class LogBusStore {
     private static final long MAX_ROWS_SAFETY_NET = 2_000_000; // garde-fou seulement — ne devrait jamais être atteint en usage normal
     private static final int PRUNE_CHECK_EVERY_N_WRITES = 500;
 
-    private final DeliveryDb helper;
+    // 10 dec 2026 (un fichier SQLite par environnement) : le store est cree une seule fois au demarrage ;
+    // si un deeplink change d'environnement ensuite, on rouvre le bon fichier au prochain vidage (voir flushPending).
+    private final Context appCtx;
+    private volatile DeliveryDb helper;
+    private volatile String nomBdCourant;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final AtomicInteger writeCounter = new AtomicInteger(0);
     // ✅ FIX CRITIQUE (12 août 2026, demande Paul — "il y a qq chose qui
@@ -65,7 +69,9 @@ public class LogBusStore {
     private static final long FLUSH_INTERVAL_MS = 250;
 
     public LogBusStore(Context context) {
-        this.helper = new DeliveryDb(context.getApplicationContext());
+        this.appCtx = context.getApplicationContext();
+        this.helper = new DeliveryDb(this.appCtx);
+        this.nomBdCourant = NomBd.pour(this.appCtx, DeliveryDb.DB_NAME);
     }
 
     public void addEventAsync(int node, String src, String msg) {
@@ -85,6 +91,14 @@ public class LogBusStore {
         while ((e = pendingEvents.poll()) != null) batch.add(e);
         if (batch.isEmpty()) return;
         try {
+            String nomActuel = NomBd.pour(appCtx, DeliveryDb.DB_NAME);
+            if (!nomActuel.equals(nomBdCourant)) {
+                DeliveryDb ancien = helper;
+                helper = new DeliveryDb(appCtx);
+                nomBdCourant = nomActuel;
+                try { ancien.close(); } catch (Exception ignored) {}
+                writeCounter.set(0);
+            }
             SQLiteDatabase db = helper.getWritableDatabase();
             db.beginTransaction();
             try {
