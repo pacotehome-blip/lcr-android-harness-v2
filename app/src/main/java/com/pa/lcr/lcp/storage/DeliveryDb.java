@@ -56,8 +56,50 @@ public class DeliveryDb extends SQLiteOpenHelper {
 
     private static final String TAG = "DeliveryDb";
 
+    // 10 dec 2026 (un fichier SQLite par environnement) : beaucoup de magasins (ApiTraceStore statique de
+    // LcrDeliverySync, LogBusStore, fragments...) gardent leur DeliveryDb pendant des heures. Si un deeplink
+    // change d'environnement entre-temps, ils continueraient a ecrire dans l'ancien fichier (constate dans
+    // les BD du 10 dec : api_trace de PROD ecrite dans la BD DEV). Chaque acces compare donc le nom du fichier
+    // de l'environnement courant a celui ouvert a la construction et, s'il a change, passe par l'instance du bon fichier.
+    private static final java.util.concurrent.ConcurrentHashMap<String, DeliveryDb> PAR_NOM =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Context ctxApp;
+    private final String nomOuvert;
+
     public DeliveryDb(Context context) {
-        super(context, NomBd.pour(context, DB_NAME), null, DB_VERSION);
+        this(context, NomBd.pour(context, DB_NAME));
+    }
+
+    private DeliveryDb(Context context, String nomFichier) {
+        super(context, nomFichier, null, DB_VERSION);
+        this.ctxApp = context != null && context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        this.nomOuvert = nomFichier;
+    }
+
+    /** null = ce helper ouvre deja le fichier de l'environnement courant ; sinon l'instance du bon fichier. */
+    private DeliveryDb autreEnvironnement() {
+        if (ctxApp == null) return null;
+        String n = NomBd.pour(ctxApp, DB_NAME);
+        if (n.equals(nomOuvert)) return null;
+        DeliveryDb d = PAR_NOM.get(n);
+        if (d == null) {
+            DeliveryDb nouveau = new DeliveryDb(ctxApp, n);
+            d = PAR_NOM.putIfAbsent(n, nouveau);
+            if (d == null) d = nouveau;
+        }
+        return d;
+    }
+
+    @Override
+    public SQLiteDatabase getWritableDatabase() {
+        DeliveryDb d = autreEnvironnement();
+        return d != null ? d.getWritableDatabase() : super.getWritableDatabase();
+    }
+
+    @Override
+    public SQLiteDatabase getReadableDatabase() {
+        DeliveryDb d = autreEnvironnement();
+        return d != null ? d.getReadableDatabase() : super.getReadableDatabase();
     }
 
     @Override

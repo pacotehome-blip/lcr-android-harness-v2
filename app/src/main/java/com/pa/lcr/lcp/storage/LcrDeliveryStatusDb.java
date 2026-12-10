@@ -193,9 +193,45 @@ public class LcrDeliveryStatusDb extends SQLiteOpenHelper {
     // =========================================================
     private final Context appContext;
 
+    // 10 dec 2026 : meme principe que DeliveryDb — un magasin garde en memoire suit l'environnement courant
+    // (un deeplink peut le changer sans redemarrer le processus).
+    private static final java.util.concurrent.ConcurrentHashMap<String, LcrDeliveryStatusDb> PAR_NOM =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final String nomOuvert;
+
     public LcrDeliveryStatusDb(Context context) {
-        super(context, NomBd.pour(context, DB_NAME), null, DB_VERSION);
+        this(context, NomBd.pour(context, DB_NAME));
+    }
+
+    private LcrDeliveryStatusDb(Context context, String nomFichier) {
+        super(context, nomFichier, null, DB_VERSION);
         this.appContext = context != null ? context.getApplicationContext() : null;
+        this.nomOuvert = nomFichier;
+    }
+
+    private LcrDeliveryStatusDb autreEnvironnement() {
+        if (appContext == null) return null;
+        String n = NomBd.pour(appContext, DB_NAME);
+        if (n.equals(nomOuvert)) return null;
+        LcrDeliveryStatusDb d = PAR_NOM.get(n);
+        if (d == null) {
+            LcrDeliveryStatusDb nouveau = new LcrDeliveryStatusDb(appContext, n);
+            d = PAR_NOM.putIfAbsent(n, nouveau);
+            if (d == null) d = nouveau;
+        }
+        return d;
+    }
+
+    @Override
+    public SQLiteDatabase getWritableDatabase() {
+        LcrDeliveryStatusDb d = autreEnvironnement();
+        return d != null ? d.getWritableDatabase() : super.getWritableDatabase();
+    }
+
+    @Override
+    public SQLiteDatabase getReadableDatabase() {
+        LcrDeliveryStatusDb d = autreEnvironnement();
+        return d != null ? d.getReadableDatabase() : super.getReadableDatabase();
     }
 
     @Override
