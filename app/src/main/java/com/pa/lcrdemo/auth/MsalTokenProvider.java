@@ -56,6 +56,20 @@ public class MsalTokenProvider {
         "https://dev-filgo-sonic.crm3.dynamics.com/.default"
     };
 
+    /**
+     * 10 dec 2026 (demande Paul — un APK pour DEV / QA / PROD) : le scope Dataverse suit l'environnement courant
+     * (LcrConfig). SCOPES ci-dessus reste le defaut DEV ; DEV donne exactement la meme valeur qu'avant.
+     */
+    private String[] scopesDataverse() {
+        try {
+            String s = com.pa.lcrdemo.config.LcrConfig.getDataverseScope(appContext);
+            if (s != null && !s.trim().isEmpty()) return new String[]{s.trim()};
+        } catch (Exception e) {
+            Log.w(TAG, "scopesDataverse: config illisible — scope DEV par défaut: " + e.getMessage());
+        }
+        return SCOPES;
+    }
+
     // ✅ Scopes Microsoft Graph (demande de support : courriel + message Teams). Délégués, silencieux
     // seulement : si le consentement n'est pas accordé dans Entra, l'appelant utilise son repli.
     public static final String[] GRAPH_SCOPES = new String[]{
@@ -218,7 +232,7 @@ public class MsalTokenProvider {
         AcquireTokenSilentParameters params = new AcquireTokenSilentParameters.Builder()
             .forAccount(account)
             .fromAuthority(account.getAuthority())
-            .withScopes(Arrays.asList(SCOPES))
+            .withScopes(Arrays.asList(scopesDataverse()))
             .withCallback(new SilentAuthenticationCallback() {
                 @Override
                 public void onSuccess(IAuthenticationResult result) {
@@ -244,7 +258,7 @@ public class MsalTokenProvider {
                                           @NonNull TokenCallback callback) {
         AcquireTokenParameters params = new AcquireTokenParameters.Builder()
             .startAuthorizationFromActivity(activity)
-            .withScopes(Arrays.asList(SCOPES))
+            .withScopes(Arrays.asList(scopesDataverse()))
             .withCallback(new AuthenticationCallback() {
                 @Override
                 public void onSuccess(IAuthenticationResult result) {

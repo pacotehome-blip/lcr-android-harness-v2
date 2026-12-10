@@ -37,7 +37,8 @@ public class WorkOrderUpdater {
     }
 
     private static final String TAG     = "WorkOrderUpdater";
-    private static final String ORG_URL = "https://dev-filgo-sonic.crm3.dynamics.com";
+    /** Org Dataverse de l'environnement courant (DEV / QA / PROD) — plus codee en dur sur DEV (10 dec 2026). */
+    private static String orgUrl() { return com.pa.lcrdemo.config.LcrConfig.dataverseUrlSansContexte(); }
 
     /**
      * Met à jour msdyn_workordersummary avec le JSON résultat de livraison.
@@ -253,7 +254,7 @@ public class WorkOrderUpdater {
      * — ne jamais faire échouer l'appelant pour ça).
      */
     private static ExistingSummary getExistingSummary(String accessToken, String guid) throws Exception {
-        String urlStr = ORG_URL + "/api/data/v9.2/msdyn_workorders(" + guid
+        String urlStr = orgUrl() + "/api/data/v9.2/msdyn_workorders(" + guid
             + ")?$select=msdyn_workordersummary";
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -332,7 +333,7 @@ public class WorkOrderUpdater {
                                             JSONObject body, String woNum,
                                             String net, String gross, String ticket,
                                             String etag) throws Exception {
-        String urlStr = ORG_URL + "/api/data/v9.2/msdyn_workorders(" + guid + ")";
+        String urlStr = orgUrl() + "/api/data/v9.2/msdyn_workorders(" + guid + ")";
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
 

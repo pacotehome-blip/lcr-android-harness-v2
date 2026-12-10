@@ -160,6 +160,24 @@ public class LcrConfig {
 
         // Réinitialiser le cache pour que le prochain get() recharge le fichier
         reset();
+        // 10 dec 2026 : recharge tout de suite (dataverseUrlSansContexte() lit ce cache sans Context).
+        try { env(ctx); } catch (Exception e) { Log.w(TAG, "applyFromOrgUrl: rechargement ERR: " + e.getMessage()); }
+    }
+
+    /**
+     * URL Dataverse de l'environnement courant, SANS Context (pour du code statique sans acces au Context,
+     * ex. WorkOrderUpdater). Lit le cache deja charge ; DEV par defaut si la config n'a pas encore ete chargee.
+     */
+    public static String dataverseUrlSansContexte() {
+        try {
+            Properties p = sProps;
+            String e = sEnv;
+            if (p != null && e != null) {
+                String v = p.getProperty("lcr_dataverse_url_" + e.toLowerCase());
+                if (v != null && !v.trim().isEmpty()) return v.trim();
+            }
+        } catch (Exception ignored) {}
+        return "https://dev-filgo-sonic.crm3.dynamics.com";
     }
 
     /** Nom lisible de l'environnement courant. */
