@@ -351,6 +351,85 @@ final class SimplifiedDriverOverlay {
         });
         sBtnAdmin.setOnClickListener(v -> demanderMotDePasse());
         sTxtRegistre.setOnClickListener(v -> choisirRegistre());
+        ajouterPiedEnvironnement(ctx, dpi);
+    }
+
+    // ------------------------------------------------------------------ environnement (10 dec 2026, demande Paul)
+    // Bas de l'ecran simplifie : l'environnement courant (DEV / QA / STAGING / PROD) ; un appui, apres le mot
+    // de passe admin, permet d'en choisir un autre. Chaque environnement a sa propre base locale (voir NomBd).
+
+    private static final String[][] ENVIRONNEMENTS = {
+            {"DEV", "https://dev-filgo-sonic.crm3.dynamics.com"},
+            {"QA", "https://qa-filgo-sonic.crm3.dynamics.com"},
+            {"STAGING", "https://staging-filgo-sonic.crm3.dynamics.com"},
+            {"PROD", "https://filgo.crm3.dynamics.com"}};
+
+    private static int couleurEnvironnement(String env) {
+        if ("QA".equals(env)) return Color.parseColor("#B26A00");
+        if ("STAGING".equals(env)) return Color.parseColor("#6B3FA0");
+        if ("PROD".equals(env)) return Color.parseColor("#B3261E");
+        return Color.parseColor("#5F6B7A");
+    }
+
+    private void ajouterPiedEnvironnement(Context ctx, float dpi) {
+        try {
+            android.view.ViewGroup barre = root.findViewById(R.id.sBarreActions);
+            if (barre == null) return;
+            String env = com.pa.lcrdemo.config.LcrConfig.getEnvironmentName(ctx);
+            TextView t = new TextView(ctx);
+            t.setText("Environnement : " + env + "  \u25BE");
+            t.setTextSize(12f);
+            t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+            t.setTextColor(couleurEnvironnement(env));
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, (int) (8 * dpi), 0, (int) (2 * dpi));
+            t.setContentDescription("Environnement " + env + " — appuyer pour changer");
+            t.setOnClickListener(v -> demanderMotDePasse(this::choisirEnvironnement));
+            barre.addView(t, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        } catch (Throwable e) {
+            Log.w(TAG, "pied environnement ERR: " + e.getMessage());
+        }
+    }
+
+    private void choisirEnvironnement() {
+        final Context ctx = holder.getContext();
+        if (host.livraisonActivePourSimplifie()) {
+            Toast.makeText(ctx, "Changement d’environnement impossible pendant une livraison", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String courant = com.pa.lcrdemo.config.LcrConfig.getEnvironmentName(ctx);
+        final String[] noms = new String[ENVIRONNEMENTS.length];
+        int sel = 0;
+        for (int i = 0; i < ENVIRONNEMENTS.length; i++) {
+            noms[i] = ENVIRONNEMENTS[i][0];
+            if (noms[i].equals(courant)) sel = i;
+        }
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle("Environnement (actuel : " + courant + ")")
+                .setSingleChoiceItems(noms, sel, (d, which) -> {
+                    d.dismiss();
+                    final String nouveau = ENVIRONNEMENTS[which][0];
+                    final String url = ENVIRONNEMENTS[which][1];
+                    if (nouveau.equals(courant)) return;
+                    new android.app.AlertDialog.Builder(ctx)
+                            .setTitle("Passer à " + nouveau + " ?")
+                            .setMessage("Chaque environnement a sa propre base de données locale. "
+                                    + "Les données de " + courant + " restent intactes et seront retrouvées en revenant à " + courant + ".\n\n"
+                                    + "L’application va redémarrer.")
+                            .setNegativeButton("Annuler", null)
+                            .setPositiveButton("Changer et redémarrer", (d2, w2) -> {
+                                try {
+                                    com.pa.lcr.lcp.log.LogBus.api(0, "[ENV] changement d'environnement " + courant + " -> " + nouveau + " (écran simplifié)");
+                                } catch (Throwable ignored) {}
+                                com.pa.lcrdemo.config.LcrConfig.applyFromOrgUrl(ctx, url);
+                                android.app.Activity act = host.getActivity();
+                                if (act instanceof MainActivity) ((MainActivity) act).redemarrerSansConfirmationPourSimplifie();
+                            })
+                            .show();
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
     }
 
 

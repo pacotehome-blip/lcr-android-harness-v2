@@ -5951,6 +5951,9 @@ private void scanUsb() {
     public void confirmQuitPourSimplifie() { confirmQuit(); }
     public void confirmRestartPourSimplifie() { confirmRestart(); }
 
+    /** Redemarrage direct (la confirmation a deja ete donnee) — changement d'environnement depuis l'ecran simplifie. */
+    public void redemarrerSansConfirmationPourSimplifie() { restartApp(); }
+
     private void confirmRestart() {
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Redémarrer l'application")
