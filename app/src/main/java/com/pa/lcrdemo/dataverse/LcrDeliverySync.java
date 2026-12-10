@@ -391,7 +391,7 @@ public class LcrDeliverySync {
         if (existing == null) {
             // Aucune fiche là-bas — POST simple, rien à comparer.
             String urlStr = orgUrl + "/api/data/v9.2/" + TABLE_REGISTRE;
-            JSONObject body = buildRegistreJson(row);
+            JSONObject body = buildRegistreJson(row, colonnesRegistre(orgUrl, accessToken));
             JSONObject created = doJsonRequest("POST", urlStr, accessToken, body);
             String newId = created != null ? created.optString("filgo_registrecompteurid", null) : null;
             String newVersion = created != null ? created.optString("versionnumber", null) : null;
@@ -432,7 +432,7 @@ public class LcrDeliverySync {
 
         // Étape 3 — même version (ou jamais vue avant) : PATCH sûr.
         String urlStr = orgUrl + "/api/data/v9.2/" + TABLE_REGISTRE + "(" + dataverseId + ")";
-        JSONObject body = buildRegistreJson(row);
+        JSONObject body = buildRegistreJson(row, colonnesRegistre(orgUrl, accessToken));
         JSONObject patched = doJsonRequest("PATCH", urlStr, accessToken, body);
         String newVersion = patched != null ? patched.optString("versionnumber", null) : null;
         store.markSynced(row.serialId, dataverseId, newVersion != null ? newVersion : versionActuelle);
@@ -686,7 +686,7 @@ public class LcrDeliverySync {
     }
 
     /** Construit le JSON Dataverse depuis une RegistreStore.Row — uniquement les champs que l'app connaît. */
-    private static JSONObject buildRegistreJson(RegistreStore.Row row) throws Exception {
+    private static JSONObject buildRegistreJson(RegistreStore.Row row, java.util.Set<String> colonnes) throws Exception {
         JSONObject j = new JSONObject();
         j.put("filgo_numerodeserie", row.serialId);
         j.put("filgo_nud", row.nud);
@@ -704,7 +704,54 @@ public class LcrDeliverySync {
         if (row.firmware != null && !row.firmware.trim().isEmpty()) {
             j.put("cra5e_firmware", row.firmware);
         }
+        // ✅ AJOUTÉ (10 déc. 2026, demande Paul — « ces champs que nous avons dans le registre, les envoyer dans
+        // Dataverse ») — imprimante (#56), compensation du produit actif (#57/#58/#59), TicketRequired (#37) et
+        // dernière calibration (#91, texte brut). Chaque champ n'est envoyé QUE si sa colonne existe dans la table
+        // Dataverse (lecture des métadonnées) : une propriété inconnue ferait échouer tout le PATCH (HTTP 400).
+        java.util.List<String> absentes = new java.util.ArrayList<>();
+        if (row.typeImprimante != null)     ajouterSiColonne(j, colonnes, absentes, "filgo_typeimprimante", row.typeImprimante);
+        if (row.compensationType != null)   ajouterSiColonne(j, colonnes, absentes, "filgo_compensationtype", row.compensationType);
+        if (row.compensationParam != null)  ajouterSiColonne(j, colonnes, absentes, "filgo_compensationparametre", row.compensationParam);
+        if (row.tempBase != null)           ajouterSiColonne(j, colonnes, absentes, "filgo_temperaturedebase", row.tempBase);
+        if (row.ticketRequired != null) {
+            ajouterSiColonne(j, colonnes, absentes, "filgo_ticketrequis", row.ticketRequired);
+            ajouterSiColonne(j, colonnes, absentes, "filgo_impressionobligatoire", row.ticketRequired != 2);
+        }
+        if (row.calibrationRegistre != null && !row.calibrationRegistre.isEmpty()) {
+            ajouterSiColonne(j, colonnes, absentes, "filgo_calibrationregistre", row.calibrationRegistre);
+        }
+        if (!absentes.isEmpty()) {
+            LogBus.api(row.nud, "[DATAVERSE-PUSH-REGISTRE] colonnes absentes de la table (non envoyées) : " + absentes);
+        }
         return j;
+    }
+
+    private static void ajouterSiColonne(JSONObject j, java.util.Set<String> colonnes, java.util.List<String> absentes,
+                                         String nom, Object valeur) throws Exception {
+        if (colonnes != null && colonnes.contains(nom)) j.put(nom, valeur);
+        else absentes.add(nom);
+    }
+
+    private static volatile java.util.Set<String> colonnesRegistreCache;
+    private static volatile long colonnesRegistreTs;
+
+    /** Noms logiques des colonnes de filgo_registrecompteur (métadonnées Dataverse), en cache 10 min. En cas d'échec
+     *  de lecture : ensemble vide, non mis en cache — les champs optionnels ne sont alors pas envoyés. */
+    private static java.util.Set<String> colonnesRegistre(String orgUrl, String accessToken) {
+        java.util.Set<String> c = colonnesRegistreCache;
+        if (c != null && System.currentTimeMillis() - colonnesRegistreTs < 600000L) return c;
+        try {
+            JSONObject r = doJsonGet(orgUrl + "/api/data/v9.2/EntityDefinitions(LogicalName='filgo_registrecompteur')"
+                + "/Attributes?$select=LogicalName", accessToken);
+            JSONArray arr = r != null ? r.optJSONArray("value") : null;
+            java.util.Set<String> out = new java.util.HashSet<>();
+            if (arr != null) for (int i = 0; i < arr.length(); i++) out.add(arr.getJSONObject(i).optString("LogicalName", ""));
+            if (!out.isEmpty()) { colonnesRegistreCache = out; colonnesRegistreTs = System.currentTimeMillis(); }
+            return out;
+        } catch (Exception e) {
+            Log.w(TAG, "colonnesRegistre: métadonnées illisibles — champs optionnels non envoyés: " + e.getMessage());
+            return new java.util.HashSet<>();
+        }
     }
 
     /** POST ou PATCH générique avec corps JSON, retourne la représentation créée/mise à jour. */

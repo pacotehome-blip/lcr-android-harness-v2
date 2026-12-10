@@ -52,7 +52,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
     //      Dataverse (formulaire_impression avec le PDF en BLOB, banniere_impression avec le logo en BLOB). Dans cette
     //      BD pour etre dans l'export / la sauvegarde de lcr_delivery.db. Les formulaires sont envoyes au service
     //      d'impression (/print-form) ; les bannieres seulement gardees pour plus tard.
-    public static final int DB_VERSION = 35;
+    public static final int DB_VERSION = 36;
 
     private static final String TAG = "DeliveryDb";
 
@@ -335,6 +335,15 @@ public class DeliveryDb extends SQLiteOpenHelper {
         // v35 (8 dec 2026, demande Paul) - en-tetes par unite organisationnelle (adresse, telephones, pied de page).
         if (oldVersion < 35) {
             createEnteteUniteTable(db);
+        }
+        // v36 (10 déc. 2026, demande Paul) — état du registre lu à la validation, à envoyer à Dataverse : compensation du
+        // produit actif (#57/#58/#59), TicketRequired (#37) et dernière calibration (#91, texte brut).
+        if (oldVersion < 36) {
+            addColumnIfMissing(db, "registre", "compensation_type",  "INTEGER");
+            addColumnIfMissing(db, "registre", "compensation_param", "REAL");
+            addColumnIfMissing(db, "registre", "temp_base",          "REAL");
+            addColumnIfMissing(db, "registre", "ticket_required",    "INTEGER");
+            addColumnIfMissing(db, "registre", "calibration_registre", "TEXT");
         }
     }
 
@@ -953,6 +962,11 @@ public class DeliveryDb extends SQLiteOpenHelper {
             "identifiant_unite_lc3    TEXT," +
             "firmware                 TEXT," +          // lu uniquement lors de la validation manuelle (Configurer → Démarrer la validation)
             "type_imprimante          INTEGER," +       // v32 : champ LCP 56 (0..6), lu à la validation manuelle
+            "compensation_type        INTEGER," +       // v36 : champ LCP 57 (produit actif)
+            "compensation_param       REAL," +          // v36 : champ LCP 58
+            "temp_base                REAL," +          // v36 : champ LCP 59
+            "ticket_required          INTEGER," +       // v36 : champ LCP 37 (0/1 obligatoire, 2 jamais)
+            "calibration_registre     TEXT," +          // v36 : champ LCP 91, texte brut
             "citerne_guid             TEXT," +          // v29 : filgo_actifciterne (GUID), lu dans Dataverse
             "citerne_nom              TEXT," +          // v29 : libellé de la citerne (valeur formatée de la recherche)
             "dataverse_version        TEXT," +          // dernier versionnumber connu, pour éviter d'écraser un changement concurrent

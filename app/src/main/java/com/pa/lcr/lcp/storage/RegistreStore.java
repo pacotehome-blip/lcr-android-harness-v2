@@ -47,6 +47,11 @@ public class RegistreStore {
     public static final String COL_IDENTIFIANT_LC3   = "identifiant_unite_lc3";
     public static final String COL_FIRMWARE          = "firmware";
     public static final String COL_TYPE_IMPRIMANTE   = "type_imprimante";
+    public static final String COL_COMP_TYPE         = "compensation_type";
+    public static final String COL_COMP_PARAM        = "compensation_param";
+    public static final String COL_TEMP_BASE         = "temp_base";
+    public static final String COL_TICKET_REQUIRED   = "ticket_required";
+    public static final String COL_CALIB_REGISTRE    = "calibration_registre";
     public static final String COL_CITERNE_GUID      = "citerne_guid";
     public static final String COL_CITERNE_NOM       = "citerne_nom";
     public static final String COL_DATAVERSE_VERSION = "dataverse_version";
@@ -90,6 +95,12 @@ public class RegistreStore {
         public final String firmware;
         /** Champ LCP 56 (0..6) lu à la validation ; null si jamais lu. */
         public final Integer typeImprimante;
+        /** Champs LCP 57/58/59 (produit actif), 37 et 91 lus à la validation ; null si jamais lus. */
+        public final Integer compensationType;
+        public final Double  compensationParam;
+        public final Double  tempBase;
+        public final Integer ticketRequired;
+        public final String  calibrationRegistre;
         public final String citerneGuid;
         public final String citerneNom;
         public final String dataverseVersion;
@@ -115,6 +126,11 @@ public class RegistreStore {
             identifiantLc3   = getStr(c, COL_IDENTIFIANT_LC3);
             firmware         = getStr(c, COL_FIRMWARE);
             typeImprimante   = getIntOrNull(c, COL_TYPE_IMPRIMANTE);
+            compensationType = getIntOrNull(c, COL_COMP_TYPE);
+            compensationParam = getDoubleOrNull(c, COL_COMP_PARAM);
+            tempBase         = getDoubleOrNull(c, COL_TEMP_BASE);
+            ticketRequired   = getIntOrNull(c, COL_TICKET_REQUIRED);
+            calibrationRegistre = getStr(c, COL_CALIB_REGISTRE);
             citerneGuid      = getStr(c, COL_CITERNE_GUID);
             citerneNom       = getStr(c, COL_CITERNE_NOM);
             dataverseVersion = getStr(c, COL_DATAVERSE_VERSION);
@@ -169,12 +185,30 @@ public class RegistreStore {
 
     /**
      * @param typeImprimante champ LCP 56 lu à la validation (null ou négatif = lecture échouée, valeur précédente
-     *                       conservée). N'entre PAS dans la détection de changement : aucune colonne Dataverse
-     *                       ne le reçoit encore, donc il ne doit pas remettre la fiche en PENDING.
+     *                       conservée). Depuis le 10 déc. 2026 il ENTRE dans la détection de changement (il est
+     *                       envoyé à Dataverse si la colonne existe).
      */
     public boolean upsertDepuisValidation(String serialId, int nud, String btAddr, String btNom,
                                            String ipAddr, Integer ipPort, Integer transportPrefere,
                                            String firmware, Integer typeImprimante) {
+        return upsertDepuisValidation(serialId, nud, btAddr, btNom, ipAddr, ipPort, transportPrefere,
+                firmware, typeImprimante, null);
+    }
+
+    /** État du registre lu à la validation (lecture seule) ; un champ null = lecture échouée, valeur précédente conservée. */
+    public static final class EtatRegistre {
+        public Integer compensationType; public Double compensationParam; public Double tempBase;
+        public Integer ticketRequired;   public String calibrationRegistre;
+    }
+
+    /**
+     * @param etat compensation (#57/#58/#59), #37 et #91 lus à la validation (null = rien lu). Contrairement au type
+     *             d'imprimante d'avant, ces valeurs ENTRENT dans la détection de changement : elles sont envoyées à
+     *             Dataverse (si les colonnes existent), donc un changement remet la fiche en PENDING.
+     */
+    public boolean upsertDepuisValidation(String serialId, int nud, String btAddr, String btNom,
+                                           String ipAddr, Integer ipPort, Integer transportPrefere,
+                                           String firmware, Integer typeImprimante, EtatRegistre etat) {
         if (serialId == null || serialId.trim().isEmpty()) {
             Log.w(TAG, "upsertDepuisValidation: numero_de_serie vide — ignoré");
             return false;
@@ -188,7 +222,14 @@ public class RegistreStore {
             || !eq(existing.ipAddr, ipAddr)
             || !eqInt(existing.ipPort, ipPort)
             || !eqInt(existing.transportPrefere, transportPrefere)
-            || !eq(existing.firmware, firmware);
+            || !eq(existing.firmware, firmware)
+            || (typeImprimante != null && typeImprimante >= 0 && !eqInt(existing.typeImprimante, typeImprimante))
+            || (etat != null && (
+                   (etat.compensationType != null && etat.compensationType >= 0 && !eqInt(existing.compensationType, etat.compensationType))
+                || (etat.compensationParam != null && !eqDbl(existing.compensationParam, etat.compensationParam))
+                || (etat.tempBase != null && !eqDbl(existing.tempBase, etat.tempBase))
+                || (etat.ticketRequired != null && etat.ticketRequired >= 0 && !eqInt(existing.ticketRequired, etat.ticketRequired))
+                || (etat.calibrationRegistre != null && !eq(existing.calibrationRegistre, etat.calibrationRegistre))));
 
         SQLiteDatabase db = helper.getWritableDatabase();
         ContentValues cv = new ContentValues();
@@ -203,6 +244,13 @@ public class RegistreStore {
             cv.put(COL_FIRMWARE, firmware);
         }
         if (typeImprimante != null && typeImprimante >= 0) cv.put(COL_TYPE_IMPRIMANTE, typeImprimante);
+        if (etat != null) {
+            if (etat.compensationType != null && etat.compensationType >= 0) cv.put(COL_COMP_TYPE, etat.compensationType);
+            if (etat.compensationParam != null) cv.put(COL_COMP_PARAM, etat.compensationParam);
+            if (etat.tempBase != null) cv.put(COL_TEMP_BASE, etat.tempBase);
+            if (etat.ticketRequired != null && etat.ticketRequired >= 0) cv.put(COL_TICKET_REQUIRED, etat.ticketRequired);
+            if (etat.calibrationRegistre != null) cv.put(COL_CALIB_REGISTRE, etat.calibrationRegistre);
+        }
         cv.put(COL_UPDATED, System.currentTimeMillis());
         if (changed) cv.put(COL_SYNC_STATUS, SYNC_PENDING);
 
@@ -219,6 +267,10 @@ public class RegistreStore {
     private static boolean eq(String a, String b) {
         if (a == null) return b == null;
         return a.equals(b);
+    }
+    private static boolean eqDbl(Double a, Double b) {
+        if (a == null) return b == null;
+        return b != null && Math.abs(a - b) < 1e-4;
     }
     private static boolean eqInt(Integer a, Integer b) {
         if (a == null) return b == null;

@@ -764,6 +764,30 @@ public class LcpLink {
         } catch (Exception e) { return -1; }
     }
 
+    // ✅ AJOUTÉ (10 déc. 2026, demande Paul — « ces champs que nous avons dans le registre, les envoyer dans Dataverse »)
+    // #37 TicketRequired (0/1 = impression obligatoire, 2 = jamais imprimer) et #91 LastCalibrated (texte ASCII,
+    // 0 ou 17 caractères). LECTURE SEULE.
+    public static final int FIELD_TICKET_REQUIRED  = 37;
+    public static final int FIELD_LAST_CALIBRATED  = 91;
+
+    /** @return champ 37 (0, 1 ou 2), ou -1 si la lecture échoue. */
+    public int opGetTicketRequired() {
+        try { return bigEndianInt(opGetField(FIELD_TICKET_REQUIRED, 3000)); }
+        catch (Exception e) { return -1; }
+    }
+
+    /** @return champ 91 tel que lu (texte brut, sans interprétation), "" si le registre n'a pas de date, null si la lecture échoue. */
+    public String opGetLastCalibrated() {
+        try {
+            byte[] raw = opGetField(FIELD_LAST_CALIBRATED, 3000);
+            if (raw == null) return null;
+            String s = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+            int nul = s.indexOf('\0');
+            if (nul >= 0) s = s.substring(0, nul);
+            return s.trim();
+        } catch (Exception e) { return null; }
+    }
+
     /** @return champ 57 (type de compensation du produit actif), ou -1 si la lecture échoue. */
     public int opGetCompensationType() {
         try { return bigEndianInt(opGetField(FIELD_COMPENSATION_TYPE, 3000)); }

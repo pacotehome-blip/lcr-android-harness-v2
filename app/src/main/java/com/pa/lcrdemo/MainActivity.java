@@ -7742,6 +7742,12 @@ private boolean ensureBtConnectPermission() {
             + (compType >= 0 ? " (" + compType + ")" : "")
             + ", paramètre=" + (compParam != null ? String.valueOf(compParam) : "?")
             + ", temp. de base=" + (baseTemp != null ? String.valueOf(baseTemp) : "?");
+        int tReq = tmp.opGetTicketRequired();
+        String ligneImpression = "\n  impression obligatoire (#37)="
+            + (tReq < 0 ? "?" : (tReq == 2 ? "non — jamais imprimer (2)" : "oui (" + tReq + ")"));
+        String calibBrut = tmp.opGetLastCalibrated();
+        String ligneCalibration = "\n  dernière calibration (#91)="
+            + (calibBrut == null ? "?" : (calibBrut.isEmpty() ? "(vide)" : "\"" + calibBrut + "\""));
         String firmware = "?";
         try { firmware = tmp.opGetFirmwareVersion(); } catch (Exception ignored) {}
         String ticketNo = "?";
@@ -7764,7 +7770,7 @@ private boolean ensureBtConnectPermission() {
         // le débit (confirmé ou supposé) saute maintenant aux yeux, pas
         // noyé dans le reste.
         return "\n  node=" + node + "\n  ticket=" + ticketNo + "\n  firmware=" + firmware
-            + ligneImprimante + ligneCompensation
+            + ligneImprimante + ligneCompensation + ligneImpression + ligneCalibration
             + (baudConfirme != null ? "\n  débit=" + baudConfirme : "");
     }
 
@@ -8000,6 +8006,7 @@ private boolean ensureBtConnectPermission() {
                 String fw = null;
                 try { fw = tmp.opGetFirmwareVersion(); } catch (Exception ignored) {}
                 final int prn = tmp.opGetPrinterType();
+                lireEtatRegistreValidation(tmp);
                 enregistrerRegistreDepuisValidation(candidatKey, t.node, t.serial, fw, prn);
                 String produits = avecProduits ? scannerProduitsPourValidation(tmp, t.node, t.serial) : "";
                 sb.append("\n✅ Présent — #série=").append(t.serial)
@@ -8050,6 +8057,7 @@ private boolean ensureBtConnectPermission() {
                     String fwUsb = null;
                     try { fwUsb = tmp.opGetFirmwareVersion(); } catch (Exception ignored) {}
                     final int prn_fwUsb = tmp.opGetPrinterType();
+                    lireEtatRegistreValidation(tmp);
                     enregistrerRegistreDepuisValidation("USB", trouve.node, trouve.serial, fwUsb, prn_fwUsb);
                     // Scan produits AVANT la détection de débit (qui peut changer le baud du port).
                     String ligneProduits = avecProduits ? scannerProduitsPourValidation(tmp, trouve.node, trouve.serial) : "";
@@ -8147,6 +8155,7 @@ private boolean ensureBtConnectPermission() {
                     String fwBt = null;
                     try { fwBt = tmp.opGetFirmwareVersion(); } catch (Exception ignored) {}
                     final int prn_fwBt = tmp.opGetPrinterType();
+                    lireEtatRegistreValidation(tmp);
                     enregistrerRegistreDepuisValidation(candidatKey, trouve.node, trouve.serial, fwBt, prn_fwBt);
                     String ligneProduitsBt = avecProduits ? scannerProduitsPourValidation(tmp, trouve.node, trouve.serial) : "";
                     return "✅ Présent — #série=" + trouve.serial + " (" + ms + "ms)" + infosSupplementaires(tmp, trouve.node, "pont supposé 19200 côté série — réponse valide obtenue, jamais mesuré directement par l'app (RFCOMM)", prn_fwBt) + ligneProduitsBt + lignesAutresNodes(tmpIo, candidatKey, tousBt, "pont supposé 19200 côté série — réponse valide obtenue, jamais mesuré directement par l'app (RFCOMM)", avecProduits) + diagnosticScan(tmpIo, tousBt, cfgScan);
@@ -8177,6 +8186,7 @@ private boolean ensureBtConnectPermission() {
                     String fwTcp = null;
                     try { fwTcp = tmp.opGetFirmwareVersion(); } catch (Exception ignored) {}
                     final int prn_fwTcp = tmp.opGetPrinterType();
+                    lireEtatRegistreValidation(tmp);
                     enregistrerRegistreDepuisValidation(candidatKey, trouve.node, trouve.serial, fwTcp, prn_fwTcp);
                     String ligneProduitsTcp = avecProduits ? scannerProduitsPourValidation(tmp, trouve.node, trouve.serial) : "";
                     return "✅ Présent — #série=" + trouve.serial + " (" + ms + "ms)" + infosSupplementaires(tmp, trouve.node, "N-Port supposé 19200 côté série — réponse valide obtenue, jamais mesuré directement par l'app (TCP)", prn_fwTcp) + ligneProduitsTcp + lignesAutresNodes(tmpIo, candidatKey, tousTcp, "N-Port supposé 19200 côté série — réponse valide obtenue, jamais mesuré directement par l'app (TCP)", avecProduits) + diagnosticScan(tmpIo, tousTcp, cfgScan);
@@ -8199,6 +8209,23 @@ private boolean ensureBtConnectPermission() {
      * firmware au même moment. Best-effort, jamais bloquant pour
      * l'affichage du résultat de validation.
      */
+    /** État du registre lu pendant la validation en cours (compensation, #37, #91) — consommé par
+     *  enregistrerRegistreDepuisValidation. La validation teste un candidat à la fois. */
+    private volatile com.pa.lcr.lcp.storage.RegistreStore.EtatRegistre etatRegistreValidation;
+
+    /** ✅ AJOUTÉ (10 déc. 2026, demande Paul) — lit, en lecture seule, ce qui doit partir dans Dataverse avec la fiche
+     *  registre : compensation du produit actif (#57, #58, #59), TicketRequired (#37) et dernière calibration (#91).
+     *  Best-effort : une lecture qui échoue laisse le champ à null (valeur déjà connue conservée). */
+    private void lireEtatRegistreValidation(com.pa.lcr.lcp.LcpLink tmp) {
+        com.pa.lcr.lcp.storage.RegistreStore.EtatRegistre e = new com.pa.lcr.lcp.storage.RegistreStore.EtatRegistre();
+        try { int v = tmp.opGetCompensationType(); if (v >= 0) e.compensationType = v; } catch (Exception ignored) {}
+        try { Float f = tmp.opGetCompensationParam(); if (f != null) e.compensationParam = new java.math.BigDecimal(Float.toString(f)).doubleValue(); } catch (Exception ignored) {}
+        try { Float f = tmp.opGetBaseTemp(); if (f != null) e.tempBase = new java.math.BigDecimal(Float.toString(f)).doubleValue(); } catch (Exception ignored) {}
+        try { int v = tmp.opGetTicketRequired(); if (v >= 0) e.ticketRequired = v; } catch (Exception ignored) {}
+        try { e.calibrationRegistre = tmp.opGetLastCalibrated(); } catch (Exception ignored) {}
+        etatRegistreValidation = e;
+    }
+
     private void enregistrerRegistreDepuisValidation(String candidatKey, int node, String serial,
                                                        String firmware) {
         enregistrerRegistreDepuisValidation(candidatKey, node, serial, firmware, null);
@@ -8237,11 +8264,13 @@ private boolean ensureBtConnectPermission() {
             }
             if (serial != null && !serial.trim().isEmpty()) {
                 new com.pa.lcr.lcp.storage.RegistreStore(getApplicationContext())
-                    .upsertDepuisValidation(serial, node, btAddr, btNom, ipAddr, ipPort, transportPrefere, firmware, typeImprimante);
+                    .upsertDepuisValidation(serial, node, btAddr, btNom, ipAddr, ipPort, transportPrefere, firmware, typeImprimante,
+                        etatRegistreValidation);
             }
         } catch (Exception e) {
             android.util.Log.w("MainActivity", "enregistrerRegistreDepuisValidation ERR (non-bloquant): " + e.getMessage());
         }
+        finally { etatRegistreValidation = null; }
     }
 
     /**
