@@ -309,13 +309,13 @@ public class DeliveryLogStore {
             try {
                 boolean anyRestored = false;
                 if (backup.lcrHandle != null) {
-                    restoreOneFile(ctx, backup.lcrHandle, ctx.getDatabasePath(DeliveryDb.DB_NAME));
+                    restoreOneFile(ctx, backup.lcrHandle, ctx.getDatabasePath(NomBd.pour(ctx, DeliveryDb.DB_NAME)));
                     anyRestored = true;
                 } else {
                     warnings.add("lcr_delivery.db absent de cette sauvegarde — non restauré");
                 }
                 if (backup.statusHandle != null) {
-                    restoreOneFile(ctx, backup.statusHandle, ctx.getDatabasePath(LcrDeliveryStatusDb.DB_NAME));
+                    restoreOneFile(ctx, backup.statusHandle, ctx.getDatabasePath(NomBd.pour(ctx, LcrDeliveryStatusDb.DB_NAME)));
                     anyRestored = true;
                 } else {
                     warnings.add("filgo_delivery_status.db absent de cette sauvegarde — non restauré");
@@ -740,7 +740,7 @@ public class DeliveryLogStore {
      * - API 28- : write directly to /Download (requires legacy storage permission)
      */
     public boolean backupDbToDownloads(Context ctx, String fileName) throws Exception {
-        File dbFile = ctx.getDatabasePath(DeliveryDb.DB_NAME);
+        File dbFile = ctx.getDatabasePath(NomBd.pour(ctx, DeliveryDb.DB_NAME));
         if (dbFile == null || !dbFile.exists()) {
             throw new Exception("DB file not found: " + DeliveryDb.DB_NAME);
         }

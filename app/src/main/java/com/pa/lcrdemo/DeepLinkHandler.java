@@ -148,6 +148,13 @@ public class DeepLinkHandler {
             String btMac      = sansPrefixeBt(data.getQueryParameter("btmac"));
             String serialId   = data.getQueryParameter("serialid");
 
+            // 10 dec 2026 (demande Paul — un fichier SQLite par environnement) : l'environnement doit etre
+            // connu AVANT le verrou PENDING ci-dessous, sinon il lirait la base de l'ancien environnement.
+            String orgUrlTot = data.getQueryParameter("orgurl");
+            if (orgUrlTot != null && !orgUrlTot.isEmpty()) {
+                com.pa.lcrdemo.config.LcrConfig.applyFromOrgUrl(activity, orgUrlTot);
+            }
+
             // ✅ AJOUTÉ (4 sept 2026, demande Paul — "s'il y a une
             // livraison pending tout est arrêté, cette partie doit être
             // réglée avant quoi que ce soit") — vrai verrou dur, ici, le

@@ -13,7 +13,7 @@ public final class DeliveryLogDbHelper extends SQLiteOpenHelper {
     public static final String T_DELIVERY = "delivery_log";
 
     public DeliveryLogDbHelper(Context ctx) {
-        super(ctx, DB_NAME, null, DB_VERSION);
+        super(ctx, com.pa.lcr.lcp.storage.NomBd.pour(ctx, DB_NAME), null, DB_VERSION);
     }
 
     @Override

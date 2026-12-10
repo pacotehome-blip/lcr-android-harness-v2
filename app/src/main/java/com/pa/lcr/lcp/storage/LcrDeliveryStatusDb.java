@@ -194,7 +194,7 @@ public class LcrDeliveryStatusDb extends SQLiteOpenHelper {
     private final Context appContext;
 
     public LcrDeliveryStatusDb(Context context) {
-        super(context, DB_NAME, null, DB_VERSION);
+        super(context, NomBd.pour(context, DB_NAME), null, DB_VERSION);
         this.appContext = context != null ? context.getApplicationContext() : null;
     }
 

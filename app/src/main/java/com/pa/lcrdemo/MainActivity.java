@@ -6331,7 +6331,7 @@ private void scanUsb() {
     private void backupRawDbToDownloadsQ(String dbName, String destName, RawBackupCallback cb) {
         new Thread(() -> {
             try {
-                java.io.File src = getDatabasePath(dbName);
+                java.io.File src = getDatabasePath(com.pa.lcr.lcp.storage.NomBd.pour(this, dbName));
                 if (src == null || !src.exists()) {
                     cb.onDone(false, destName, "DB introuvable (" + dbName + ")");
                     return;
@@ -6372,7 +6372,7 @@ private void scanUsb() {
     private void backupRawDbToDownloadsLegacy(String dbName, String destName, RawBackupCallback cb) {
         new Thread(() -> {
             try {
-                java.io.File src = getDatabasePath(dbName);
+                java.io.File src = getDatabasePath(com.pa.lcr.lcp.storage.NomBd.pour(this, dbName));
                 if (src == null || !src.exists()) {
                     cb.onDone(false, destName, "DB introuvable (" + dbName + ")");
                     return;
@@ -6452,7 +6452,7 @@ private void scanUsb() {
 
     private void backupDbToChosenDir(Uri dirUri) {
         try {
-            java.io.File dbFile = getDatabasePath(DeliveryDb.DB_NAME);
+            java.io.File dbFile = getDatabasePath(com.pa.lcr.lcp.storage.NomBd.pour(this, DeliveryDb.DB_NAME));
             if (dbFile == null || !dbFile.exists()) {
                 toast("Backup FAIL: DB introuvable (" + DeliveryDb.DB_NAME + ")");
                 return;
@@ -6513,7 +6513,7 @@ private void scanUsb() {
      */
     private boolean copyRawDbToDir(DocumentFile dir, String dbName, String destName) {
         try {
-            java.io.File src = getDatabasePath(dbName);
+            java.io.File src = getDatabasePath(com.pa.lcr.lcp.storage.NomBd.pour(this, dbName));
             if (src == null || !src.exists()) return false;
 
             DocumentFile existing = dir.findFile(destName);

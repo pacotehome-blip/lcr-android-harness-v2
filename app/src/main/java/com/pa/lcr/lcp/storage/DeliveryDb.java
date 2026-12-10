@@ -57,7 +57,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
     private static final String TAG = "DeliveryDb";
 
     public DeliveryDb(Context context) {
-        super(context, DB_NAME, null, DB_VERSION);
+        super(context, NomBd.pour(context, DB_NAME), null, DB_VERSION);
     }
 
     @Override

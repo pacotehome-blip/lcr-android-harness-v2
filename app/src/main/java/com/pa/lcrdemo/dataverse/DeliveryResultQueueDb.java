@@ -21,7 +21,7 @@ public class DeliveryResultQueueDb extends SQLiteOpenHelper {
     public  static final String TABLE      = "delivery_queue";
 
     public DeliveryResultQueueDb(Context context) {
-        super(context, DB_NAME, null, DB_VERSION);
+        super(context, com.pa.lcr.lcp.storage.NomBd.pour(context, DB_NAME), null, DB_VERSION);
     }
 
     @Override
