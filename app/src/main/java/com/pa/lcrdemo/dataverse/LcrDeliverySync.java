@@ -701,8 +701,15 @@ public class LcrDeliverySync {
         // fourni (probablement une vue qui l'exclut) — nom pris tel
         // quel, en minuscules (convention Dataverse pour les logical
         // names, jamais de majuscule même si le libellé affiché en a une).
+        // ✅ MODIFIÉ (11 déc. 2026, demande Paul — « il faut le renommer pour filgo_firmware ») — la colonne s'appelle
+        // maintenant filgo_firmware. L'ancien nom cra5e_firmware reste utilisé seulement tant que la nouvelle colonne
+        // n'existe pas dans l'environnement (ou si les métadonnées sont illisibles : comportement d'avant, inchangé).
         if (row.firmware != null && !row.firmware.trim().isEmpty()) {
-            j.put("cra5e_firmware", row.firmware);
+            if (colonnes != null && colonnes.contains("filgo_firmware")) {
+                j.put("filgo_firmware", row.firmware);
+            } else if (colonnes == null || colonnes.isEmpty() || colonnes.contains("cra5e_firmware")) {
+                j.put("cra5e_firmware", row.firmware);
+            }
         }
         // ✅ AJOUTÉ (10 déc. 2026, demande Paul — « ces champs que nous avons dans le registre, les envoyer dans
         // Dataverse ») — imprimante (#56), compensation du produit actif (#57/#58/#59), TicketRequired (#37) et
