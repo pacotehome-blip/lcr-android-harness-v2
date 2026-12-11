@@ -72,8 +72,14 @@ public class LocalDeliveryBackup {
         try {
             String safeWo = (woNum != null ? woNum : "wo").replaceAll("[^A-Za-z0-9_-]", "_");
             String safeJobId = jobId.replaceAll("[^A-Za-z0-9_-]", "_");
-            String fileName = "filgo_livraison_" + safeWo + "_" + safeJobId + ".json";
+            // Nom avec étiquette d'environnement (11 déc. 2026) ; l'ancien nom (sans étiquette) n'est supprimé que
+            // pour DEV, jamais pour un autre environnement.
+            String envTag = etiquetteEnv(ctx);
+            java.util.List<String> noms = new java.util.ArrayList<>();
+            noms.add("filgo_livraison_" + envTag + "_" + safeWo + "_" + safeJobId + ".json");
+            if ("dev".equals(envTag)) noms.add("filgo_livraison_" + safeWo + "_" + safeJobId + ".json");
 
+            for (String fileName : noms) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 String[] projection = { MediaStore.MediaColumns._ID };
                 String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=?";
@@ -97,10 +103,46 @@ public class LocalDeliveryBackup {
                 boolean ok = f.exists() && f.delete();
                 Log.i(TAG, "deleteArmementBackup (legacy): " + fileName + " supprimé=" + ok);
             }
+            }
         } catch (Exception e) {
             // Best-effort seulement — jamais bloquant pour la livraison elle-même.
             Log.w(TAG, "deleteArmementBackup ERR (non-bloquant, jobId=" + jobId + "): " + e.getMessage());
             try { com.pa.lcr.lcp.log.LogBus.err(0, "LocalDeliveryBackup.deleteArmementBackup", e); } catch (Exception ignored) {}
+        }
+    }
+
+    // =========================================================
+    // ✅ AJOUTÉ (11 déc. 2026, demande Paul — « il faut ajouter une étiquette prod au json et dans les fichiers aussi
+    // pour s'assurer qu'ils ne montent pas en prod si je suis en dev ») — les JSON de Téléchargements ne sont pas
+    // propres à un environnement : une base PROD vide « restaurait » les livraisons faites en DEV et les envoyait en PROD
+    // (constaté le 11 déc. : 2 livraisons de novembre dans filgo_lcr_delivery_statuses de PROD).
+    // Désormais : champ "env" dans le JSON, étiquette dans le nom du fichier, et TOUTE lecture (restauration, nettoyage,
+    // purge, reprise d'une livraison en cours) ignore les fichiers d'un autre environnement — sans jamais les modifier
+    // ni les supprimer. Un fichier sans champ "env" (écrit avant ce changement) est considéré comme DEV.
+    // =========================================================
+
+    /** Étiquette de l'environnement actif : "dev", "qa", "staging", "prod". */
+    private static String etiquetteEnv(Context ctx) {
+        try { return NomBd.etiquette(ctx); } catch (Exception e) { return "dev"; }
+    }
+
+    /** Environnement inscrit dans un JSON de backup ("dev" si absent : fichiers antérieurs à l'étiquette). */
+    static String envDuJson(JSONObject j) {
+        String e = j == null ? "" : j.optString("env", "").trim().toLowerCase(java.util.Locale.ROOT);
+        return e.isEmpty() ? "dev" : e;
+    }
+
+    /** true si ce JSON appartient à l'environnement actif. */
+    static boolean memeEnvironnement(Context ctx, JSONObject j) {
+        return envDuJson(j).equals(etiquetteEnv(ctx));
+    }
+
+    /** Idem, à partir du contenu brut du fichier (illisible : on ne le garde pas — jamais restauré par erreur). */
+    static boolean memeEnvironnement(Context ctx, byte[] raw) {
+        try {
+            return memeEnvironnement(ctx, new JSONObject(new String(raw, StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -115,8 +157,12 @@ public class LocalDeliveryBackup {
             // Traite maintenant vide ET null de la même façon.
             String safeTicket = (ticketNo != null && !ticketNo.trim().isEmpty() ? ticketNo : String.valueOf(System.currentTimeMillis()))
                     .replaceAll("[^A-Za-z0-9_-]", "_");
-            String fileName = "filgo_livraison_" + safeWo + "_" + safeTicket + ".json";
-            byte[] bytes = payload.toString(2).getBytes(StandardCharsets.UTF_8);
+            String envTag = etiquetteEnv(ctx);
+            String fileName = "filgo_livraison_" + envTag + "_" + safeWo + "_" + safeTicket + ".json";
+            // Copie : le JSON passé par l'appelant n'est pas modifié.
+            JSONObject avecEnv = new JSONObject(payload.toString());
+            avecEnv.put("env", envTag.toUpperCase(java.util.Locale.ROOT));
+            byte[] bytes = avecEnv.toString(2).getBytes(StandardCharsets.UTF_8);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 backupViaMediaStore(ctx, fileName, bytes);
@@ -633,7 +679,8 @@ public class LocalDeliveryBackup {
                     Uri fileUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(id));
                     try (InputStream in = ctx.getContentResolver().openInputStream(fileUri)) {
                         if (in == null) continue;
-                        out.add(new BackupFileRef(fileUri, null, readAll(in)));
+                        byte[] raw = readAll(in);
+                        if (memeEnvironnement(ctx, raw)) out.add(new BackupFileRef(fileUri, null, raw));
                     } catch (Exception e) {
                         messages.add("Lecture échouée pour un fichier MediaStore : " + e.getMessage());
                     }
@@ -662,7 +709,8 @@ public class LocalDeliveryBackup {
             if (matches == null) return out;
             for (File f : matches) {
                 try (InputStream in = new java.io.FileInputStream(f)) {
-                    out.add(new BackupFileRef(null, f, readAll(in)));
+                    byte[] raw = readAll(in);
+                    if (memeEnvironnement(ctx, raw)) out.add(new BackupFileRef(null, f, raw));
                 } catch (Exception e) {
                     messages.add("Lecture échouée pour " + f.getName() + ": " + e.getMessage());
                 }
@@ -817,7 +865,8 @@ public class LocalDeliveryBackup {
                     Uri fileUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(id));
                     try (InputStream in = ctx.getContentResolver().openInputStream(fileUri)) {
                         if (in == null) continue;
-                        out.add(readAll(in));
+                        byte[] raw = readAll(in);
+                        if (memeEnvironnement(ctx, raw)) out.add(raw);
                     } catch (Exception e) {
                         messages.add("Lecture échouée pour un fichier MediaStore : " + e.getMessage());
                     }
@@ -841,7 +890,7 @@ public class LocalDeliveryBackup {
                     for (File f : fichiers) {
                         try (InputStream in = new java.io.FileInputStream(f)) {
                             byte[] raw = readAll(in);
-                            if (deja.add(new String(raw, StandardCharsets.UTF_8))) { out.add(raw); ajoutes++; }
+                            if (memeEnvironnement(ctx, raw) && deja.add(new String(raw, StandardCharsets.UTF_8))) { out.add(raw); ajoutes++; }
                         } catch (Exception e) {
                             messages.add("Lecture directe échouée " + f.getName() + ": " + e.getMessage());
                         }
@@ -881,7 +930,8 @@ public class LocalDeliveryBackup {
             if (matches == null) return out;
             for (File f : matches) {
                 try (InputStream in = new java.io.FileInputStream(f)) {
-                    out.add(readAll(in));
+                    byte[] raw = readAll(in);
+                    if (memeEnvironnement(ctx, raw)) out.add(raw);
                 } catch (Exception e) {
                     messages.add("Lecture échouée pour " + f.getName() + ": " + e.getMessage());
                 }
@@ -955,6 +1005,7 @@ public class LocalDeliveryBackup {
                                     raw = readAll(in);
                                 }
                                 JSONObject j = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+                                if (!memeEnvironnement(ctx, j)) continue; // autre environnement : ni lu, ni purgé
                                 String ticketNo = j.optString("ticket_no", "");
                                 LcrDeliveryStatusDb.DeliveryRow row = ticketNo.isEmpty() ? null : lcrDb.getByTicketNo(ticketNo);
                                 boolean synced = row != null && LcrDeliveryStatusDb.SYNC_SYNCED.equals(row.syncStatus);
@@ -983,6 +1034,7 @@ public class LocalDeliveryBackup {
                             byte[] raw;
                             try (InputStream in = new java.io.FileInputStream(f)) { raw = readAll(in); }
                             JSONObject j = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+                            if (!memeEnvironnement(ctx, j)) continue; // autre environnement : ni lu, ni purgé
                             String ticketNo = j.optString("ticket_no", "");
                             LcrDeliveryStatusDb.DeliveryRow row = ticketNo.isEmpty() ? null : lcrDb.getByTicketNo(ticketNo);
                             boolean synced = row != null && LcrDeliveryStatusDb.SYNC_SYNCED.equals(row.syncStatus);
