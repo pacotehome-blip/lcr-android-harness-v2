@@ -177,7 +177,7 @@ public class RegisterConsoleActivity extends Activity {
             champ = n;
         } else if (commande.equals("impression") || commande.equals("ticket") || commande.equals("print-mode")) {
             // 16 déc. 2026 (demande Paul) — écriture du champ 37 (TicketRequired) : 0, 1 ou 2.
-            if (tok.length < 2) { ajouter("Usage : impression <0|1|2>   0=ticket obligatoire  1=imprimé si imprimante en ligne  2=jamais imprimé"); return; }
+            if (tok.length < 2) { ajouter("Usage : impression <0|1|2>   0=ticket obligatoire  1=imprimé si imprimante en ligne  2=jamais imprimé\n(le registre doit être en MODE CALIBRATION)"); return; }
             int v;
             String a = tok[1].toLowerCase(Locale.ROOT);
             if (a.equals("0") || a.equals("oui") || a.equals("yes") || a.equals("obligatoire")) v = 0;
@@ -266,6 +266,7 @@ public class RegisterConsoleActivity extends Activity {
                         break;
                     }
                     case "impression": case "ticket": case "print-mode": {
+                        out.append("⚠ Le registre doit être en MODE CALIBRATION pour accepter cette écriture (champ protégé W&M).\n");
                         // Le #série est relu avant d'écrire : on n'écrit jamais sur un autre registre que celui choisi.
                         byte[] r80 = lk.opGetField(80, 3000);
                         String lu = new String(r80, StandardCharsets.UTF_8).split("\u0000")[0].trim();
@@ -288,14 +289,15 @@ public class RegisterConsoleActivity extends Activity {
                                 try { LogBus.api(node, "[IMPRESSION-REGISTRE] NON confirmé : relu=" + r[1] + " demandé=" + valeurImpression); } catch (Exception ignored) {}
                             }
                         } catch (java.io.IOException e) {
-                            String m = String.valueOf(e.getMessage());
-                            if (m.contains("rc=0x23")) {
-                                out.append("Le registre refuse (rc=0x23 : champ protégé « W&M »). Rien n'a été modifié. ")
-                                   .append("Le niveau de sécurité du registre ne permet pas cette écriture pour le moment (commande 'securite').\n");
+                            String msgErr = String.valueOf(e.getMessage());
+                            if (msgErr.contains("rc=0x23")) {
+                                out.append("Le registre refuse (rc=0x23 : champ protégé « W&M »). Rien n'a été modifié.\n")
+                                   .append("➜ Mets le registre en MODE CALIBRATION (commutateur de calibration / scellé métrologique ouvert), ")
+                                   .append("puis relance la commande.\n");
                             } else {
-                                out.append("Écriture refusée : ").append(m).append('\n');
+                                out.append("Écriture refusée : ").append(msgErr).append('\n');
                             }
-                            try { LogBus.api(node, "[IMPRESSION-REGISTRE] ÉCHEC : " + m); } catch (Exception ignored) {}
+                            try { LogBus.api(node, "[IMPRESSION-REGISTRE] ÉCHEC : " + msgErr); } catch (Exception ignored) {}
                         }
                         break;
                     }
@@ -685,7 +687,7 @@ public class RegisterConsoleActivity extends Activity {
             + "  status        état machine (GET_MACHINE_STATUS)\n"
             + "  livraison     état de livraison (GET_DELIVERY_STATUS)\n"
             + "  recuperer     lit état machine (attente 45 s), #22 + net/gross, imprime (CMD #6) si l'imprimante est OK, abort + CMD_END seulement si état vraiment bloqué. Si l'imprimante est en erreur : n'envoie rien. Tout va au journal support [RECUP-REGISTRE]. Refusé pendant une livraison.\n"
-            + "  impression <0|1|2>   ÉCRIT le champ 37 (TicketRequired) : 0=ticket obligatoire, 1=imprimé si imprimante en ligne, 2=jamais imprimé (aussi : oui / non / jamais). Relit pour confirmer. Refusé pendant une livraison.\n"
+            + "  impression <0|1|2>   ÉCRIT le champ 37 (TicketRequired) : 0=ticket obligatoire, 1=imprimé si imprimante en ligne, 2=jamais imprimé (aussi : oui / non / jamais). Le registre doit être en MODE CALIBRATION (champ protégé W&M), sinon il refuse (rc=0x23). Relit pour confirmer. Refusé pendant une livraison.\n"
             + "  effacer       vide l'écran\n"
             + "Les 352 champs de l'Excel LCR_Registers_Fields sont décrits : get <champ> affiche le nom, le niveau de sécurité, "
             + "le type, la description et les valeurs possibles, puis la valeur lue. Seule écriture possible : « impression ».");
