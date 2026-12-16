@@ -776,6 +776,27 @@ public class LcpLink {
         catch (Exception e) { return -1; }
     }
 
+    /**
+     * ✅ AJOUTÉ (16 déc. 2026, demande Paul — « une fonction d'écriture pour changer le mode d'impression, champ 37 = 0, 1 ou 2 »).
+     * 0 = ticket obligatoire avant la livraison suivante, 1 = imprimé si une imprimante est en ligne, 2 = jamais imprimé.
+     * Lit d'abord le champ (sa taille réelle est reprise pour l'écriture), n'écrit que si la valeur change, puis RELIT
+     * pour confirmer. Le champ est de niveau « W&M » : le registre peut refuser (rc=0x23) — l'IOException le dit.
+     *
+     * @return {valeurAvant, valeurAprès} ; si la valeur était déjà la bonne, les deux sont égales et rien n'est écrit.
+     */
+    public int[] opSetTicketRequired(int valeur) throws IOException {
+        if (valeur < 0 || valeur > 2) throw new IOException("TicketRequired : valeur " + valeur + " invalide (0, 1 ou 2)");
+        byte[] actuelRaw = opGetField(FIELD_TICKET_REQUIRED, 3000);
+        int avant = bigEndianInt(actuelRaw);
+        if (avant < 0) throw new IOException("TicketRequired : lecture du champ 37 illisible");
+        if (avant == valeur) return new int[]{avant, avant};
+        byte[] v = new byte[actuelRaw.length];
+        for (int i = 0; i < v.length; i++) v[v.length - 1 - i] = (byte) (valeur >> (8 * i));
+        opSetField(FIELD_TICKET_REQUIRED, v);
+        int apres = bigEndianInt(opGetField(FIELD_TICKET_REQUIRED, 3000));
+        return new int[]{avant, apres};
+    }
+
     /** @return champ 91 tel que lu (texte brut, sans interprétation), "" si le registre n'a pas de date, null si la lecture échoue. */
     public String opGetLastCalibrated() {
         try {

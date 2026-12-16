@@ -31,10 +31,10 @@ import java.util.Locale;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * 4 nov 2026 (demande Paul) — console registre, LECTURE SEULE. Reprend ce que fait le script
+ * 4 nov 2026 (demande Paul) — console registre (lecture, plus « impression » : champ 37 depuis le 16 déc. 2026). Reprend ce que fait le script
  * lcr_set_field.py du poste de travail (--get N, --show-security) : on tape la commande, on voit les trames
  * envoyées/reçues et le résultat, sur le registre de l'onglet actif (même transport, même node).
- * Aucune écriture, aucune commande d'impression, aucun mot de passe pour le moment (demande de Paul).
+ * Seule écriture : « impression 0|1|2 » (champ 37). Aucun mot de passe pour le moment (demande de Paul).
  */
 public class RegisterConsoleActivity extends Activity {
 
@@ -74,7 +74,7 @@ public class RegisterConsoleActivity extends Activity {
         TextView head = new TextView(this);
         head.setTextSize(14f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setText("Console registre (lecture seule) — choisis le registre :");
+        head.setText("Console registre — choisis le registre :");
         root.addView(head);
 
         final String[] labels = new String[serials.length];
@@ -131,7 +131,7 @@ public class RegisterConsoleActivity extends Activity {
                     ajouter("Registre LC3 : cette console parle le protocole LCR-II (LCP) et n'est pas disponible pour un LC3.");
                 } else {
                     btnRun.setEnabled(true);
-                    ajouter("Tape 'aide' pour la liste des commandes. Seule la commande « recuperer » agit sur le registre (imprime puis, au besoin, abort/fin).");
+                    ajouter("Tape 'aide' pour la liste des commandes. Seules « recuperer » (imprime puis, au besoin, abort/fin) et « impression » (champ 37) agissent sur le registre.");
                 }
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
@@ -141,6 +141,17 @@ public class RegisterConsoleActivity extends Activity {
     private void ajouter(String s) {
         tvOut.append(s + "\n");
         sv.post(() -> sv.fullScroll(android.view.View.FOCUS_DOWN));
+    }
+
+    private int valeurImpression = -1;
+
+    private static String libelleImpression(int v) {
+        switch (v) {
+            case 0: return "0 = ticket obligatoire avant la livraison suivante";
+            case 1: return "1 = imprimé si une imprimante est en ligne";
+            case 2: return "2 = jamais imprimé";
+            default: return String.valueOf(v);
+        }
     }
 
     private void executer() {
@@ -164,6 +175,26 @@ public class RegisterConsoleActivity extends Activity {
             try { n = Integer.decode(tok[1]); } catch (Exception e) { ajouter("Champ invalide : " + tok[1]); return; }
             if (n < 0 || n > 255) { ajouter("Le champ doit être entre 0 et 255."); return; }
             champ = n;
+        } else if (commande.equals("impression") || commande.equals("ticket") || commande.equals("print-mode")) {
+            // 16 déc. 2026 (demande Paul) — écriture du champ 37 (TicketRequired) : 0, 1 ou 2.
+            if (tok.length < 2) { ajouter("Usage : impression <0|1|2>   0=ticket obligatoire  1=imprimé si imprimante en ligne  2=jamais imprimé"); return; }
+            int v;
+            String a = tok[1].toLowerCase(Locale.ROOT);
+            if (a.equals("0") || a.equals("oui") || a.equals("yes") || a.equals("obligatoire")) v = 0;
+            else if (a.equals("1") || a.equals("non") || a.equals("no")) v = 1;
+            else if (a.equals("2") || a.equals("jamais") || a.equals("never")) v = 2;
+            else { ajouter("Valeur invalide : " + tok[1] + "  (0, 1 ou 2)"); return; }
+            valeurImpression = v;
+            champ = -1;
+            // Jamais pendant une livraison active (rien d'automatique/manuel sur le lien pendant le débit)
+            try {
+                com.pa.lcr.lcp.RegisterSessionManager sm = com.pa.lcr.lcp.RegisterSessionManager.get(this);
+                if (transportKey != null && sm.hasRunningDeliveryOn(transportKey)) {
+                    ajouter("Refusé : une livraison est en cours sur ce registre (RUNNING). Écriture impossible pendant le débit.");
+                    try { LogBus.api(node, "[IMPRESSION-REGISTRE] REFUSÉ — livraison active sur " + transportKey); } catch (Exception ignored) {}
+                    return;
+                }
+            } catch (Exception ignored) {}
         } else if (commande.equals("securite") || commande.equals("security") || commande.equals("show-security")
                 || commande.equals("status") || commande.equals("statut")
                 || commande.equals("livraison") || commande.equals("delivery")
@@ -232,6 +263,40 @@ public class RegisterConsoleActivity extends Activity {
                             ms.prnStatus, pb.length() == 0 ? "aucun bit actif " : pb.toString()));
                         out.append(String.format(Locale.ROOT, "delStatus=0x%04X (%s)\n", ms.delStatus, LcpLink.describeDelStatus(ms.delStatus)));
                         out.append(String.format(Locale.ROOT, "delCode=0x%04X (%s)\n", ms.delCode, LcpLink.describeDelCode(ms.delCode)));
+                        break;
+                    }
+                    case "impression": case "ticket": case "print-mode": {
+                        // Le #série est relu avant d'écrire : on n'écrit jamais sur un autre registre que celui choisi.
+                        byte[] r80 = lk.opGetField(80, 3000);
+                        String lu = new String(r80, StandardCharsets.UTF_8).split("\u0000")[0].trim();
+                        if (!lu.equals(serial)) {
+                            out.append("#série lu (").append(lu).append(") différent de celui choisi (").append(serial)
+                               .append(") — rien n'a été écrit.\n");
+                            break;
+                        }
+                        try {
+                            int[] r = lk.opSetTicketRequired(valeurImpression);
+                            if (r[0] == r[1] && r[0] == valeurImpression) {
+                                if (r[0] == valeurImpression) out.append("Champ 37 déjà à ").append(libelleImpression(r[0])).append(" — rien à écrire.\n");
+                            } else if (r[1] == valeurImpression) {
+                                out.append("Champ 37 : ").append(libelleImpression(r[0])).append("  →  ").append(libelleImpression(r[1]))
+                                   .append("  (relu et confirmé).\nPour mettre Dataverse à jour : relance la validation de ce registre.\n");
+                                try { LogBus.api(node, "[IMPRESSION-REGISTRE] #37 " + r[0] + " → " + r[1] + " (#série=" + serial + ")"); } catch (Exception ignored) {}
+                            } else {
+                                out.append("Écriture envoyée mais NON confirmée : champ 37 relu = ").append(r[1])
+                                   .append(" (demandé ").append(valeurImpression).append("). Vérifie avant toute autre action.\n");
+                                try { LogBus.api(node, "[IMPRESSION-REGISTRE] NON confirmé : relu=" + r[1] + " demandé=" + valeurImpression); } catch (Exception ignored) {}
+                            }
+                        } catch (java.io.IOException e) {
+                            String m = String.valueOf(e.getMessage());
+                            if (m.contains("rc=0x23")) {
+                                out.append("Le registre refuse (rc=0x23 : champ protégé « W&M »). Rien n'a été modifié. ")
+                                   .append("Le niveau de sécurité du registre ne permet pas cette écriture pour le moment (commande 'securite').\n");
+                            } else {
+                                out.append("Écriture refusée : ").append(m).append('\n');
+                            }
+                            try { LogBus.api(node, "[IMPRESSION-REGISTRE] ÉCHEC : " + m); } catch (Exception ignored) {}
+                        }
                         break;
                     }
                     case "recuperer": case "recup": case "recover": {
@@ -614,14 +679,15 @@ public class RegisterConsoleActivity extends Activity {
     }
 
     private void aide() {
-        ajouter("Commandes (lecture seule) :\n"
+        ajouter("Commandes (sauf « impression ») :\n"
             + "  get <champ>   lit un champ LCP (GET_FIELD)        ex. get 102\n"
             + "  securite      niveau de sécurité (GET_SECURITY)   (aussi : --show-security)\n"
             + "  status        état machine (GET_MACHINE_STATUS)\n"
             + "  livraison     état de livraison (GET_DELIVERY_STATUS)\n"
             + "  recuperer     lit état machine (attente 45 s), #22 + net/gross, imprime (CMD #6) si l'imprimante est OK, abort + CMD_END seulement si état vraiment bloqué. Si l'imprimante est en erreur : n'envoie rien. Tout va au journal support [RECUP-REGISTRE]. Refusé pendant une livraison.\n"
+            + "  impression <0|1|2>   ÉCRIT le champ 37 (TicketRequired) : 0=ticket obligatoire, 1=imprimé si imprimante en ligne, 2=jamais imprimé (aussi : oui / non / jamais). Relit pour confirmer. Refusé pendant une livraison.\n"
             + "  effacer       vide l'écran\n"
             + "Les 352 champs de l'Excel LCR_Registers_Fields sont décrits : get <champ> affiche le nom, le niveau de sécurité, "
-            + "le type, la description et les valeurs possibles, puis la valeur lue. Aucune écriture.");
+            + "le type, la description et les valeurs possibles, puis la valeur lue. Seule écriture possible : « impression ».");
     }
 }
