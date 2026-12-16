@@ -6776,45 +6776,8 @@ private boolean ensureBtConnectPermission() {
      * Au moindre doute d'accès (permission, erreur), l'appareil n'est PAS exclu : le comportement d'avant est conservé.
      */
     private boolean estImprimanteBt(BluetoothDevice d) {
-        if (d == null) return false;
-        String raison = null;
-        try {
-            String mac = d.getAddress() == null ? "" : d.getAddress().trim().toUpperCase(java.util.Locale.ROOT);
-            try {
-                for (com.pa.lcr.lcp.storage.ImprimanteCiterneStore.Row r
-                        : new com.pa.lcr.lcp.storage.ImprimanteCiterneStore(this).listAll()) {
-                    if (r.btMac != null && mac.equals(r.btMac.trim().toUpperCase(java.util.Locale.ROOT))) {
-                        raison = "imprimante ajoutée dans Filgo-Registre";
-                        break;
-                    }
-                }
-            } catch (Exception ignored) {}
-            if (raison == null) {
-                try {
-                    android.bluetooth.BluetoothClass bc = d.getBluetoothClass();
-                    if (bc != null && bc.getMajorDeviceClass() == android.bluetooth.BluetoothClass.Device.Major.IMAGING) {
-                        raison = "classe Bluetooth imprimante";
-                    }
-                } catch (SecurityException ignored) {}
-            }
-            if (raison == null) {
-                String nom = null;
-                try { nom = d.getName(); } catch (SecurityException ignored) {}
-                if (nom != null) {
-                    String n = nom.trim().toUpperCase(java.util.Locale.ROOT);
-                    if (n.startsWith("PJ-") || n.startsWith("RJ-") || n.startsWith("QL-")
-                            || n.startsWith("TD-") || n.startsWith("TM-")) {
-                        raison = "nom de modèle d'imprimante (" + nom + ")";
-                    }
-                }
-            }
-            if (raison != null) {
-                try { com.pa.lcr.lcp.log.LogBus.ui(0, "[MEDIA] BT " + mac + " = imprimante (" + raison + ") : aucune commande envoyée"); }
-                catch (Exception ignored) {}
-                return true;
-            }
-        } catch (Exception ignored) {}
-        return false;
+        // 16 déc. 2026 : logique déplacée dans BtFiltre (partagée avec la recherche automatique de MultiRegisterApiFacadeImpl).
+        return com.pa.lcr.lcp.transport.BtFiltre.estImprimante(this, d);
     }
 
     private BluetoothDevice getSelectedBonded() {

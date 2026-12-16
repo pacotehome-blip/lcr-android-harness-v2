@@ -317,6 +317,10 @@ public final class MultiRegisterApiFacadeImpl implements ApiFacade {
             if (dev == null) continue;
             String mac = dev.getAddress();
             if (mac == null || mac.trim().isEmpty()) continue;
+            // ✅ 16 déc. 2026 (demande Paul — pages « garbage » sorties des imprimantes au démarrage) : cette boucle
+            // parcourait TOUS les appareils appairés et activait le premier qui acceptait le RFCOMM ; une imprimante
+            // l'accepte, puis recevait la sonde LCP. Jamais de connexion à une imprimante ici.
+            if (com.pa.lcr.lcp.transport.BtFiltre.estImprimante(appCtx, dev)) continue;
             String key = MediaTransportManager.btKey(mac);
             try {
                 TransportIo existing = mediaMgr.getByKey(key);
