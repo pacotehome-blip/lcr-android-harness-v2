@@ -113,6 +113,10 @@ public class PrinterConfigActivity extends Activity {
             });
         });
         root.addView(bannersBtn);
+        Button historiqueBtn = new Button(this);
+        historiqueBtn.setText("Historique des deeplinks (30 jours)");
+        historiqueBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, com.pa.lcrdemo.DeeplinkHistoriqueActivity.class)));
+        root.addView(historiqueBtn);
 
         status = new TextView(this);
         status.setTextSize(13);

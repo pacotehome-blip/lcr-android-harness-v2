@@ -206,5 +206,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <activity android:name="com.pa.lcrdemo.DeeplinkHistoriqueActivity" android:label="Historique des deeplinks" android:exported="false" />
     </application>
 </manifest>

@@ -52,7 +52,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
     //      Dataverse (formulaire_impression avec le PDF en BLOB, banniere_impression avec le logo en BLOB). Dans cette
     //      BD pour etre dans l'export / la sauvegarde de lcr_delivery.db. Les formulaires sont envoyes au service
     //      d'impression (/print-form) ; les bannieres seulement gardees pour plus tard.
-    public static final int DB_VERSION = 36;
+    public static final int DB_VERSION = 37;
 
     private static final String TAG = "DeliveryDb";
 
@@ -132,6 +132,7 @@ public class DeliveryDb extends SQLiteOpenHelper {
         createFormulaireImpressionTable(db);
         createBanniereImpressionTable(db);
         createEnteteUniteTable(db);
+        DeeplinkHistoriqueStore.creerTable(db); // v37
         createDemandeSupportTable(db);
         createApiTraceTable(db);
         createDiagnosticEventsView(db);
@@ -386,6 +387,9 @@ public class DeliveryDb extends SQLiteOpenHelper {
             addColumnIfMissing(db, "registre", "temp_base",          "REAL");
             addColumnIfMissing(db, "registre", "ticket_required",    "INTEGER");
             addColumnIfMissing(db, "registre", "calibration_registre", "TEXT");
+        }
+        if (oldVersion < 37) {
+            DeeplinkHistoriqueStore.creerTable(db);
         }
     }
 

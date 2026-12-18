@@ -135,6 +135,7 @@ public class DeepLinkHandler {
         android.util.Log.i(TAG, "Deep link reçu: " + data.toString());
 
         if ("ping".equals(host)) {
+            try { com.pa.lcr.lcp.storage.DeeplinkHistoriqueStore.enregistrer(activity, data.toString(), host, "", "", "", ""); } catch (Throwable ignored) { }
             android.util.Log.i(TAG, "Ping reçu — réponse OK");
             activity.toast("✅ LCR Deep Link OK — ping reçu");
             retournerFieldService("ping", "", "ok", null);
@@ -154,6 +155,7 @@ public class DeepLinkHandler {
             if (orgUrlTot != null && !orgUrlTot.isEmpty()) {
                 com.pa.lcrdemo.config.LcrConfig.applyFromOrgUrl(activity, orgUrlTot);
             }
+            try { com.pa.lcr.lcp.storage.DeeplinkHistoriqueStore.enregistrer(activity, data.toString(), host, woNum, serialId, btMac, orgUrlTot); } catch (Throwable ignored) { }
 
             // ✅ AJOUTÉ (4 sept 2026, demande Paul — "s'il y a une
             // livraison pending tout est arrêté, cette partie doit être
