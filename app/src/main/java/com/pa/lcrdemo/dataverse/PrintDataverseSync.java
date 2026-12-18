@@ -184,9 +184,10 @@ public final class PrintDataverseSync {
 
     /** Dataverse d'abord (si un jeton est fourni), puis le service. Ne leve jamais d'exception. */
     public static void syncAll(Context ctx, String accessToken) {
-        // Chargement initial des bannieres (export Dataverse du 8 dec 2026) : seulement les codes absents.
+        // Chargement initial des bannieres (export Dataverse DEV du 8 dec 2026) : seulement les codes absents,
+        // et seulement en DEV (les autres environnements se remplissent uniquement depuis leur propre Dataverse).
         try {
-            int n = BanniereSeed.charger(ctx);
+            int n = "dev".equals(com.pa.lcr.lcp.storage.NomBd.etiquette(ctx)) ? BanniereSeed.charger(ctx) : 0;
             if (n > 0) journal("bannieres: " + n + " ligne(s) chargee(s) depuis l'export initial");
         } catch (Exception e) { journal("bannieres: chargement initial ERR " + e.getMessage()); }
         if (accessToken != null && !accessToken.isEmpty()) {

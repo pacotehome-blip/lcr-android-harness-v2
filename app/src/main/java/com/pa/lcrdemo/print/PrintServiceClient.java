@@ -64,6 +64,23 @@ public final class PrintServiceClient {
         }
     }
 
+    /**
+     * Environnement courant du registre ("dev", "qa", "staging" ou "prod"), tire de l'URL Dataverse chargee
+     * (la meme que celle qui choisit le fichier de base de donnees). Le service peut s'en servir pour
+     * ranger les bannieres par environnement ; un service qui l'ignore n'est pas affecte.
+     */
+    static String etiquetteEnvironnement() {
+        try {
+            String u = LcrConfig.dataverseUrlSansContexte().toLowerCase(java.util.Locale.ROOT);
+            if (u.contains("dev-filgo-sonic")) return "dev";
+            if (u.contains("qa-filgo-sonic")) return "qa";
+            if (u.contains("staging-filgo-sonic")) return "staging";
+            return "prod";
+        } catch (Exception e) {
+            return "dev";
+        }
+    }
+
     /** Envoie une banniere au service (POST /print-banner) : code, nom, version, actif, sha256 et logo en base64. */
     public static Result pushBanner(com.pa.lcr.lcp.storage.BanniereImpressionStore.Row b) {
         try {
@@ -74,6 +91,7 @@ public final class PrintServiceClient {
             body.put("active",     b.active);
             body.put("logoSha256", b.logoSha256 == null ? "" : b.logoSha256);
             body.put("dataverseId", b.dataverseId == null ? "" : b.dataverseId);
+            body.put("env", etiquetteEnvironnement());
             if (b.logo != null && b.logo.length > 0) {
                 body.put("logoBase64", android.util.Base64.encodeToString(b.logo, android.util.Base64.NO_WRAP));
             }
@@ -95,6 +113,7 @@ public final class PrintServiceClient {
                 conn.setConnectTimeout(4000);
                 conn.setReadTimeout(20000);
                 conn.setRequestProperty("X-App-Token", LcrConfig.PRINT_SERVICE_TOKEN);
+                conn.setRequestProperty("X-Env", etiquetteEnvironnement());
                 if (conn.getResponseCode() != 200) return null;
                 String resp = readAll(conn.getInputStream());
                 org.json.JSONArray a = new JSONObject(resp).optJSONArray("data");
@@ -139,6 +158,7 @@ public final class PrintServiceClient {
                 conn.setConnectTimeout(4000);
                 conn.setReadTimeout(20000);
                 conn.setRequestProperty("X-App-Token", LcrConfig.PRINT_SERVICE_TOKEN);
+                conn.setRequestProperty("X-Env", etiquetteEnvironnement());
                 if (json != null) {
                     conn.setDoOutput(true);
                     conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

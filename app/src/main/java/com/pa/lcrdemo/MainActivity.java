@@ -703,12 +703,52 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
     }
 
+    // ✅ AJOUTÉ (18 déc 2026, demande Paul) — "voir dans l'écran principal si je suis en PROD ou en DEV, etc.".
+    // Pastille colorée dans l'en-tête : DEV vert, QA bleu, STAGING orange, PROD rouge. Relue toutes les 3 s :
+    // un deeplink (orgurl) ou le choix manuel peut changer l'environnement pendant que l'écran est ouvert.
+    private final android.os.Handler envBadgeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable envBadgeRunnable = new Runnable() {
+        @Override public void run() {
+            majBadgeEnvironnement();
+            if (!isFinishing() && !isDestroyed()) envBadgeHandler.postDelayed(this, 3000L);
+        }
+    };
+
+    private void majBadgeEnvironnement() {
+        try {
+            TextView badge = findViewById(R.id.txtEnvBadge);
+            if (badge == null) return;
+            String env = com.pa.lcrdemo.config.LcrConfig.getEnvironmentName(this);
+            String nom = env == null ? "?" : env.trim().toUpperCase(java.util.Locale.ROOT);
+            int couleur;
+            switch (nom) {
+                case "PROD":    couleur = 0xFFC62828; break;
+                case "STAGING": couleur = 0xFFEF6C00; break;
+                case "QA":      couleur = 0xFF1565C0; break;
+                case "DEV":     couleur = 0xFF2E7D32; break;
+                default:        couleur = 0xFF616161; break;
+            }
+            if (!nom.contentEquals(badge.getText())) badge.setText(nom);
+            android.graphics.drawable.GradientDrawable fond = new android.graphics.drawable.GradientDrawable();
+            fond.setColor(couleur);
+            fond.setCornerRadius(24f);
+            badge.setBackground(fond);
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        majBadgeEnvironnement();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         demanderAccesFichiersSiAbsent();
         setContentView(R.layout.activity_main);
         ACTIVE_INSTANCE = this;
+        envBadgeHandler.post(envBadgeRunnable);
         // ✅ AJOUTÉ (17 nov 2026, demande Paul) — détection auto sans résultat au node 250 : PROPOSER la recherche.
         com.pa.lcr.lcp.MultiRegisterApiFacadeImpl.setRechercheSuggereeListener(rechercheSuggereeListener);
 
