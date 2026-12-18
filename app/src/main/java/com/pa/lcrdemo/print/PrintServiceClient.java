@@ -92,6 +92,7 @@ public final class PrintServiceClient {
             body.put("logoSha256", b.logoSha256 == null ? "" : b.logoSha256);
             body.put("dataverseId", b.dataverseId == null ? "" : b.dataverseId);
             body.put("env", etiquetteEnvironnement());
+            body.put("alias", b.company == null ? "" : b.company);
             if (b.logo != null && b.logo.length > 0) {
                 body.put("logoBase64", android.util.Base64.encodeToString(b.logo, android.util.Base64.NO_WRAP));
             }

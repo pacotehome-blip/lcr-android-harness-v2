@@ -359,7 +359,7 @@ public final class PrintDataverseSync {
         }
         String org = LcrConfig.getDataverseUrl(ctx);
         String url = org + "/api/data/v9.2/" + m.set + "?$select=" + m.idAttr
-                + ",filgo_code_e1,gs_name,gs_mapkey,modifiedon,statecode,versionnumber";
+                + ",filgo_code_e1,filgo_code,gs_name,gs_mapkey,modifiedon,statecode,versionnumber";
         List<JSONObject> rows;
         try { rows = lireToutesLesLignes(url, token); }
         catch (TableAbsente e) { journal("bannieres: table " + m.set + " absente de Dataverse : ignoree"); return; }
@@ -368,11 +368,14 @@ public final class PrintDataverseSync {
         int nouvelles = 0, sansCode = 0, sansLogo = 0, diag = 0;
         for (JSONObject r : rows) {
             String id = str(r, m.idAttr);
-            String code = BanniereImpressionStore.keyOf(str(r, "filgo_code_e1"));
-            // La cle est le code (filgo_code_e1), jamais le GUID (different entre dev et prod).
+            // La cle est le code unique "Code" (filgo_code, ex. BELLGAZ), identique dans tous les environnements,
+            // jamais le GUID. A defaut : l'ancien code court filgo_code_e1 (ex. bgl), qui reste aussi un alias.
+            String codeLong = BanniereImpressionStore.keyOf(str(r, "filgo_code"));
+            String codeCourt = BanniereImpressionStore.keyOf(str(r, "filgo_code_e1"));
+            String code = codeLong.isEmpty() ? codeCourt : codeLong;
             if (code.isEmpty()) {
                 sansCode++;
-                journal("bannieres: \"" + str(r, "gs_name") + "\" n'a pas de filgo_code_e1 : ignoree");
+                journal("bannieres: \"" + str(r, "gs_name") + "\" n'a pas de Code (filgo_code) : ignoree");
                 continue;
             }
             codes.add(code);
@@ -383,12 +386,15 @@ public final class PrintDataverseSync {
             n.active = r.optInt("statecode", 0) == 0;
             n.dataverseId = id;
             n.dataverseModified = versionNumber(r);
+            // alias (ancien code court filgo_code_e1) garde dans "company" : le deeplink peut encore l'envoyer.
+            n.company = codeCourt.equals(code) ? "" : codeCourt;   // alias = ancien code court (bgl...)
             BanniereImpressionStore.Row old = store.get(code);
             boolean inchange = old != null && old.dataverseModified.equals(n.dataverseModified)
-                    && old.version.equals(n.version) && old.active == n.active;
+                    && old.version.equals(n.version) && old.active == n.active
+                    && n.company.equals(old.company == null ? "" : old.company);
             // Ligne inchangee : on ne retelecharge que si le logo manque (un 1er essai a pu echouer ou preceder l'ajout de l'image).
             if (inchange && old.logo != null) continue;
-            if (old != null) { n.taxInfo = old.taxInfo; n.footerText = old.footerText; n.company = old.company; }
+            if (old != null) { n.taxInfo = old.taxInfo; n.footerText = old.footerText; }
             if (n.active) {
                 try {
                     byte[] logo = telecharger(org + "/api/data/v9.2/" + m.set + "(" + id + ")/filgo_image/$value?size=full", token);
@@ -655,12 +661,14 @@ public final class PrintDataverseSync {
                 aEnvoyer = true;
             } else if (!aLogo) {
                 // pas de logo ici : on ne touche pas a celui du service, sauf si l'etat (actif) a change
-                aEnvoyer = s.optBoolean("active", true) != b.active;
+                aEnvoyer = s.optBoolean("active", true) != b.active
+                        || !(b.company == null ? "" : b.company).equals(s.optString("alias", ""));
             } else {
                 aEnvoyer = !s.optBoolean("hasLogo", false)
                         || !b.logoSha256.equals(s.optString("logoSha256", ""))
                         || s.optBoolean("active", true) != b.active
-                        || !b.version.equals(s.optString("version", ""));
+                        || !b.version.equals(s.optString("version", ""))
+                        || !(b.company == null ? "" : b.company).equals(s.optString("alias", ""));
             }
             if (!aEnvoyer) { aJour++; continue; }
             PrintServiceClient.Result res = PrintServiceClient.pushBanner(b);
