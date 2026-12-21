@@ -797,6 +797,48 @@ public class LcpLink {
         return new int[]{avant, apres};
     }
 
+    /** Champ 56 « Printer » : type d'imprimante branchée sur le port imprimante RS-232 (0..6, voir {@link #libellePrinterType}). */
+    public static final int FIELD_PRINTER_TYPE = 56;
+
+    public static String libellePrinterType(int v) {
+        switch (v) {
+            case 0: return "0 = Epson New Font B (200 Roll)";
+            case 1: return "1 = Epson New Font A (290 Slip)";
+            case 2: return "2 = Epson Old Font A (295 Slip)";
+            case 3: return "3 = Epson Old Font B (300 Roll)";
+            case 4: return "4 = Okidata ML184T";
+            case 5: return "5 = Blaster";
+            case 6: return "6 = Zebra ZQ520";
+            default: return String.valueOf(v);
+        }
+    }
+
+    /** @return champ 56 lu, ou lève IOException si illisible. Lecture seule (aucune écriture). */
+    public int opGetPrinterType() throws IOException {
+        int v = bigEndianInt(opGetField(FIELD_PRINTER_TYPE, 3000));
+        if (v < 0) throw new IOException("Printer : lecture du champ 56 illisible");
+        return v;
+    }
+
+    /**
+     * ✅ AJOUTÉ (21 déc 2026, demande Paul — « le pilote d'impression ne correspondait pas ») — ÉCRIT le champ 56 (type d'imprimante
+     * du port RS-232 du registre). Même patron que {@link #opSetTicketRequired} : lit d'abord (la taille réelle du champ est reprise),
+     * n'écrit que si la valeur change, puis RELIT pour confirmer. Champ « W&M » : le registre peut refuser (rc=0x23).
+     * @return {valeurAvant, valeurAprès}
+     */
+    public int[] opSetPrinterType(int valeur) throws IOException {
+        if (valeur < 0 || valeur > 6) throw new IOException("Printer : valeur " + valeur + " invalide (0 à 6)");
+        byte[] actuelRaw = opGetField(FIELD_PRINTER_TYPE, 3000);
+        int avant = bigEndianInt(actuelRaw);
+        if (avant < 0) throw new IOException("Printer : lecture du champ 56 illisible");
+        if (avant == valeur) return new int[]{avant, avant};
+        byte[] v = new byte[actuelRaw.length];
+        for (int i = 0; i < v.length; i++) v[v.length - 1 - i] = (byte) (valeur >> (8 * i));
+        opSetField(FIELD_PRINTER_TYPE, v);
+        int apres = bigEndianInt(opGetField(FIELD_PRINTER_TYPE, 3000));
+        return new int[]{avant, apres};
+    }
+
     /** @return champ 91 tel que lu (texte brut, sans interprétation), "" si le registre n'a pas de date, null si la lecture échoue. */
     public String opGetLastCalibrated() {
         try {

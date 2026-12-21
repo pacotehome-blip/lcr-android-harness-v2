@@ -144,6 +144,15 @@ public class RegisterConsoleActivity extends Activity {
     }
 
     private int valeurImpression = -1;
+    private int valeurImprimante = -1; // -1 = lecture seule du champ 56
+
+    private static String aideImprimante() {
+        return "Valeurs du champ 56 (pilote d'imprimante du port RS-232) :\n"
+            + "  0 Epson New Font B (200 Roll)   1 Epson New Font A (290 Slip)   2 Epson Old Font A (295 Slip)\n"
+            + "  3 Epson Old Font B (300 Roll)   4 Okidata ML184T   5 Blaster   6 Zebra ZQ520\n"
+            + "Usage : imprimante            (lit la valeur actuelle)\n"
+            + "        imprimante <0..6>     (écrit — MODE CALIBRATION requis ; aussi : epson, epson-a, okidata, blaster, zebra)";
+    }
 
     private static String libelleImpression(int v) {
         switch (v) {
@@ -195,6 +204,31 @@ public class RegisterConsoleActivity extends Activity {
                     return;
                 }
             } catch (Exception ignored) {}
+        } else if (commande.equals("imprimante") || commande.equals("printer") || commande.equals("pilote")) {
+            // 21 déc. 2026 (demande Paul) — champ 56 « Printer » (pilote d'impression du port RS-232). Sans argument : LECTURE seule.
+            // Avec un argument (0 à 6 ou un nom) : ÉCRITURE (mode calibration requis, W&M).
+            champ = -1;
+            valeurImprimante = -1;
+            if (tok.length >= 2) {
+                int v = -1;
+                String a = tok[1].toLowerCase(Locale.ROOT);
+                if (a.matches("[0-6]")) v = Integer.parseInt(a);
+                else if (a.equals("epson") || a.equals("epson-b") || a.equals("epson-roll")) v = 0;
+                else if (a.equals("epson-a") || a.equals("epson-slip")) v = 1;
+                else if (a.equals("okidata")) v = 4;
+                else if (a.equals("blaster")) v = 5;
+                else if (a.equals("zebra")) v = 6;
+                if (v < 0) { ajouter("Valeur invalide : " + tok[1] + "\n" + aideImprimante()); return; }
+                valeurImprimante = v;
+                try {
+                    com.pa.lcr.lcp.RegisterSessionManager sm = com.pa.lcr.lcp.RegisterSessionManager.get(this);
+                    if (transportKey != null && sm.hasRunningDeliveryOn(transportKey)) {
+                        ajouter("Refusé : une livraison est en cours sur ce registre (RUNNING). Écriture impossible pendant le débit.");
+                        try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] REFUSÉ — livraison active sur " + transportKey); } catch (Exception ignored) {}
+                        return;
+                    }
+                } catch (Exception ignored) {}
+            }
         } else if (commande.equals("securite") || commande.equals("security") || commande.equals("show-security")
                 || commande.equals("status") || commande.equals("statut")
                 || commande.equals("livraison") || commande.equals("delivery")
@@ -298,6 +332,47 @@ public class RegisterConsoleActivity extends Activity {
                                 out.append("Écriture refusée : ").append(msgErr).append('\n');
                             }
                             try { LogBus.api(node, "[IMPRESSION-REGISTRE] ÉCHEC : " + msgErr); } catch (Exception ignored) {}
+                        }
+                        break;
+                    }
+                    case "imprimante": case "printer": case "pilote": {
+                        if (valeurImprimante < 0) {
+                            int act = lk.opGetPrinterType();
+                            out.append("Champ 56 (Printer) = ").append(LcpLink.libellePrinterType(act)).append('\n')
+                               .append("Pour changer : imprimante <0..6>  (mode calibration requis)\n").append(aideImprimante()).append('\n');
+                            try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] lu #56 = " + act + " (#série=" + serial + ")"); } catch (Exception ignored) {}
+                            break;
+                        }
+                        out.append("⚠ Le registre doit être en MODE CALIBRATION pour accepter cette écriture (champ protégé W&M).\n");
+                        byte[] r80p = lk.opGetField(80, 3000);
+                        String luP = new String(r80p, StandardCharsets.UTF_8).split("\u0000")[0].trim();
+                        if (!luP.equals(serial)) {
+                            out.append("#série lu (").append(luP).append(") différent de celui choisi (").append(serial)
+                               .append(") — rien n'a été écrit.\n");
+                            break;
+                        }
+                        try {
+                            int[] rp = lk.opSetPrinterType(valeurImprimante);
+                            if (rp[0] == rp[1] && rp[0] == valeurImprimante) {
+                                out.append("Champ 56 déjà à ").append(LcpLink.libellePrinterType(rp[0])).append(" — rien à écrire.\n");
+                            } else if (rp[1] == valeurImprimante) {
+                                out.append("Champ 56 : ").append(LcpLink.libellePrinterType(rp[0])).append("  →  ").append(LcpLink.libellePrinterType(rp[1]))
+                                   .append("  (relu et confirmé).\nFais imprimer un ticket pour vérifier le pilote.\n");
+                                try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] #56 " + rp[0] + " → " + rp[1] + " (#série=" + serial + ")"); } catch (Exception ignored) {}
+                            } else {
+                                out.append("Écriture envoyée mais NON confirmée : champ 56 relu = ").append(rp[1])
+                                   .append(" (demandé ").append(valeurImprimante).append("). Vérifie avant toute autre action.\n");
+                                try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] NON confirmé : relu=" + rp[1] + " demandé=" + valeurImprimante); } catch (Exception ignored) {}
+                            }
+                        } catch (java.io.IOException e) {
+                            String msgErrP = String.valueOf(e.getMessage());
+                            if (msgErrP.contains("rc=0x23")) {
+                                out.append("Le registre refuse (rc=0x23 : champ protégé « W&M »). Rien n'a été modifié.\n")
+                                   .append("➜ Mets le registre en MODE CALIBRATION (commutateur de calibration / scellé métrologique ouvert), puis relance la commande.\n");
+                            } else {
+                                out.append("Écriture refusée : ").append(msgErrP).append('\n');
+                            }
+                            try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] ÉCHEC : " + msgErrP); } catch (Exception ignored) {}
                         }
                         break;
                     }
@@ -688,8 +763,9 @@ public class RegisterConsoleActivity extends Activity {
             + "  livraison     état de livraison (GET_DELIVERY_STATUS)\n"
             + "  recuperer     lit état machine (attente 45 s), #22 + net/gross, imprime (CMD #6) si l'imprimante est OK, abort + CMD_END seulement si état vraiment bloqué. Si l'imprimante est en erreur : n'envoie rien. Tout va au journal support [RECUP-REGISTRE]. Refusé pendant une livraison.\n"
             + "  impression <0|1|2>   ÉCRIT le champ 37 (TicketRequired) : 0=ticket obligatoire, 1=imprimé si imprimante en ligne, 2=jamais imprimé (aussi : oui / non / jamais). Le registre doit être en MODE CALIBRATION (champ protégé W&M), sinon il refuse (rc=0x23). Relit pour confirmer. Refusé pendant une livraison.\n"
+            + "  imprimante [0..6]   champ 56 (pilote d'imprimante du port RS-232) : sans valeur = LIT ; avec valeur = ÉCRIT (mode calibration requis, W&M). 0-3 Epson, 4 Okidata, 5 Blaster, 6 Zebra. Relit pour confirmer. Refusé pendant une livraison.\n"
             + "  effacer       vide l'écran\n"
             + "Les 352 champs de l'Excel LCR_Registers_Fields sont décrits : get <champ> affiche le nom, le niveau de sécurité, "
-            + "le type, la description et les valeurs possibles, puis la valeur lue. Seule écriture possible : « impression ».");
+            + "le type, la description et les valeurs possibles, puis la valeur lue. Écritures possibles : « impression » (champ 37) et « imprimante » (champ 56).");
     }
 }
