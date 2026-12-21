@@ -338,6 +338,7 @@ public class RegisterConsoleActivity extends Activity {
                     case "imprimante": case "printer": case "pilote": {
                         if (valeurImprimante < 0) {
                             int act = lk.opGetPrinterType();
+                            if (act < 0) { out.append("Champ 56 (Printer) : lecture impossible (registre occupé ou injoignable).\n"); break; }
                             out.append("Champ 56 (Printer) = ").append(LcpLink.libellePrinterType(act)).append('\n')
                                .append("Pour changer : imprimante <0..6>  (mode calibration requis)\n").append(aideImprimante()).append('\n');
                             try { LogBus.api(node, "[IMPRIMANTE-REGISTRE] lu #56 = " + act + " (#série=" + serial + ")"); } catch (Exception ignored) {}

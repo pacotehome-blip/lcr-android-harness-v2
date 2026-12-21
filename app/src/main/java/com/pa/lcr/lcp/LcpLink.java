@@ -797,9 +797,6 @@ public class LcpLink {
         return new int[]{avant, apres};
     }
 
-    /** Champ 56 « Printer » : type d'imprimante branchée sur le port imprimante RS-232 (0..6, voir {@link #libellePrinterType}). */
-    public static final int FIELD_PRINTER_TYPE = 56;
-
     public static String libellePrinterType(int v) {
         switch (v) {
             case 0: return "0 = Epson New Font B (200 Roll)";
@@ -813,13 +810,6 @@ public class LcpLink {
         }
     }
 
-    /** @return champ 56 lu, ou lève IOException si illisible. Lecture seule (aucune écriture). */
-    public int opGetPrinterType() throws IOException {
-        int v = bigEndianInt(opGetField(FIELD_PRINTER_TYPE, 3000));
-        if (v < 0) throw new IOException("Printer : lecture du champ 56 illisible");
-        return v;
-    }
-
     /**
      * ✅ AJOUTÉ (21 déc 2026, demande Paul — « le pilote d'impression ne correspondait pas ») — ÉCRIT le champ 56 (type d'imprimante
      * du port RS-232 du registre). Même patron que {@link #opSetTicketRequired} : lit d'abord (la taille réelle du champ est reprise),
@@ -828,14 +818,14 @@ public class LcpLink {
      */
     public int[] opSetPrinterType(int valeur) throws IOException {
         if (valeur < 0 || valeur > 6) throw new IOException("Printer : valeur " + valeur + " invalide (0 à 6)");
-        byte[] actuelRaw = opGetField(FIELD_PRINTER_TYPE, 3000);
+        byte[] actuelRaw = opGetField(FIELD_PRINTER, 3000);
         int avant = bigEndianInt(actuelRaw);
         if (avant < 0) throw new IOException("Printer : lecture du champ 56 illisible");
         if (avant == valeur) return new int[]{avant, avant};
         byte[] v = new byte[actuelRaw.length];
         for (int i = 0; i < v.length; i++) v[v.length - 1 - i] = (byte) (valeur >> (8 * i));
-        opSetField(FIELD_PRINTER_TYPE, v);
-        int apres = bigEndianInt(opGetField(FIELD_PRINTER_TYPE, 3000));
+        opSetField(FIELD_PRINTER, v);
+        int apres = bigEndianInt(opGetField(FIELD_PRINTER, 3000));
         return new int[]{avant, apres};
     }
 
