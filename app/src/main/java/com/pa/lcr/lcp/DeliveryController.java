@@ -5238,6 +5238,17 @@ job.presetNetL_requested = presetNetL;
                     if (isTicketRequiredNeverPrint()) {
                         emitLog("[SCAN] TicketRequired=2 (jamais imprimer) — attente de 15s sautée "
                             + "(ticketPending ne se videra jamais par conception)");
+                    } else if (cachedTicketRequired != 0) {
+                        // ✅ AJOUTÉ (21 déc 2026, demande Paul — « l'option est à 1, il faut trouver une solution pour ce mode ») —
+                        // logcat 12:41–12:43 : à CHAQUE démarrage, le scan automatique envoyait CMD_PRINT_LAST_TICKET (0x06) parce que
+                        // le bit « ticket en attente » restait levé (imprimante du registre hors ligne, le ticket ne se termine jamais) :
+                        // le registre réimprimait le dernier ticket (les « codes » sur son imprimante RS-232) à chaque lancement.
+                        // Selon la définition LCP du champ #37 : 0 = ticket complet OBLIGATOIRE avant la livraison suivante (seul cas
+                        // où le scan doit forcer l'impression) ; 1 = imprimé SI une imprimante est en ligne (rien ne bloque) ; 2 = jamais.
+                        // En mode 1 (ou valeur illisible), le scan n'ordonne donc plus d'impression : il continue avec le bit levé,
+                        // exactement comme en mode 2.
+                        emitLog("[SCAN] TicketRequired=" + cachedTicketRequired + " — ticket en attente, impression NON forcée par le scan "
+                            + "(seul le mode 0 l'exige) ; attente de 15s sautée");
                     } else {
                         link.opIssueCommand(CMD_PRINT_LAST_TICKET);
                         long deadline = System.currentTimeMillis() + 15_000;
