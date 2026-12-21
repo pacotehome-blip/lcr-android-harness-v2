@@ -8974,22 +8974,32 @@ public class RegisterTabFragment extends Fragment {
     // précis d'abord (plus fiable si plusieurs livraisons sur le même
     // registre), repli sur #série seul (le plus récent, peu importe le
     // ticket) si le ticket ne donne rien.
+    // ✅ MODIFIÉ (21 déc 2026, demande Paul — « si le dernier ticket est un dev et que je suis en prod, on fait comme s'il n'y avait
+    // pas de ticket ») — règle STRICTE : le produit/preset du dernier ticket ne sont restaurés que si le ticket du registre
+    // (#série + numéro) existe dans les données de l'environnement ACTIF (bases et JSON de secours déjà séparés par environnement).
+    // Avant, un ticket introuvable retombait sur « la dernière livraison de ce #série » = une AUTRE livraison, parfois d'un autre
+    // ticket, dont le produit et le preset étaient appliqués à l'écran. Maintenant : ticket inconnu de cet environnement (ou illisible)
+    // → aucune restauration, comme s'il n'y avait pas de ticket.
     private org.json.JSONObject lireActiveProductDepuisDeliverySummary(String ticketNo, String serialId) {
         try {
+            final String ticketCherche = (ticketNo == null) ? "" : ticketNo.trim();
+            if (ticketCherche.isEmpty()) {
+                LogBus.api(node, "[PRODUIT-CACHE] ticket du registre illisible — aucune restauration (l'environnement du dernier ticket ne peut pas être vérifié)");
+                return null;
+            }
             com.pa.lcr.lcp.storage.DeliveryLogStore store =
                     new com.pa.lcr.lcp.storage.DeliveryLogStore(requireContext());
-            com.pa.lcr.lcp.storage.DeliveryLogStore.LatestResultRow row = null;
-            if (ticketNo != null && !ticketNo.trim().isEmpty()) {
-                row = store.getLatestResultByTicketNo(ticketNo.trim());
-                if (row != null) LogBus.api(node, "[PRODUIT-CACHE] trouvé par ticket précis=" + ticketNo);
-            }
-            if (row == null && serialId != null && !serialId.trim().isEmpty()) {
-                row = store.getLatestResultBySerial(serialId.trim());
-                if (row != null) LogBus.api(node, "[PRODUIT-CACHE] trouvé par #série seul (repli, ticket introuvable/absent)");
-            }
+            com.pa.lcr.lcp.storage.DeliveryLogStore.LatestResultRow row = store.getLatestResultByTicketNo(ticketCherche);
+            if (row != null) LogBus.api(node, "[PRODUIT-CACHE] trouvé par ticket précis=" + ticketCherche);
             if (row != null && row.resultJson != null && !row.resultJson.trim().isEmpty()) {
                 org.json.JSONObject j = new org.json.JSONObject(row.resultJson);
-                if (j.has("active_product") && !j.isNull("active_product")) return j;
+                String serialJson = j.optString("serial_id", "").trim();
+                if (!serialJson.isEmpty() && serialId != null && !serialId.trim().isEmpty() && !serialJson.equals(serialId.trim())) {
+                    LogBus.api(node, "[PRODUIT-CACHE] ticket " + ticketCherche + " trouvé mais pour un autre registre (#série " + serialJson
+                            + " ≠ " + serialId.trim() + ") — ignoré");
+                } else if (j.has("active_product") && !j.isNull("active_product")) {
+                    return j;
+                }
             }
             // ✅ AJOUTÉ (28 août 2026, demande Paul — "sur une bd vierge,
             // j'ai un trou sur une livraison annulée lorsque je reviens
@@ -9013,6 +9023,11 @@ public class RegisterTabFragment extends Fragment {
                 try {
                     com.pa.lcr.lcp.storage.LcrDeliveryStatusDb.DeliveryRow rowFallback =
                             dbFallback.getLastDeliveryForSerial(serialId.trim());
+                    // Règle stricte : cette ligne n'est utilisée que si c'est BIEN le ticket du registre.
+                    if (rowFallback != null && !ticketCherche.equals(rowFallback.ticketNo == null ? "" : rowFallback.ticketNo.trim())
+                            && !ticketCherche.equals(rowFallback.saleNo == null ? "" : rowFallback.saleNo.trim())) {
+                        rowFallback = null;
+                    }
                     if (rowFallback != null) {
                         LogBus.api(node, "[PRODUIT-CACHE] repli LcrDeliveryStatusDb (delivery_summary vide) — type="
                                 + rowFallback.type + " ticket=" + rowFallback.ticketNo);
@@ -9029,6 +9044,8 @@ public class RegisterTabFragment extends Fragment {
                     try { dbFallback.close(); } catch (Exception ignored) {}
                 }
             }
+            LogBus.api(node, "[PRODUIT-CACHE] ticket " + ticketCherche + " absent de l'environnement actif — ignoré (dernier ticket d'un autre "
+                    + "environnement ou inconnu) : aucune restauration du produit ni du preset");
             return null;
         } catch (Exception e) {
             android.util.Log.w("RegisterTabFragment", "lireActiveProductDepuisDeliverySummary ERR: " + e.getMessage());
