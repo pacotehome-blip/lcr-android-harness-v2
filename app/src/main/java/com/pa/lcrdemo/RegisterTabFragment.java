@@ -4063,8 +4063,27 @@ public class RegisterTabFragment extends Fragment {
      * - sinon PRODUIT_NON_VERIFIE si la table est connue (jamais de fausse concordance) ;
      * - table inconnue (banc non scanné) : le texte du sélecteur, comportement inchangé.
      */
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul — « le produit n'est pas rafraîchi, il doit afficher le produit pas le idx ») — après un
+    // NEW_C, startNewDeliveryCFromDeepLink() pose dans le sélecteur le produit tel que reçu (« 1 », un simple numéro) ; l'écran
+    // simplifié affichait donc « 1 » au lieu du libellé. Si le sélecteur ne contient qu'un numéro, on retrouve le libellé complet
+    // (numéro, description, code, type) dans la table du registre déjà lue pour ce #série + node — même ligne sans description incluse
+    // (ex. « 4 [Aucun] »). Aucune lecture du registre : cache local seulement. Introuvable → texte d'origine, comme avant.
+    private String libelleProduitPourNumero(String spin) {
+        try {
+            if (spin == null || !spin.matches("\\d{1,2}") || serialFromArgs == null) return null;
+            int idx = Integer.parseInt(spin);
+            com.pa.lcr.lcp.storage.RegisterProductStore st = new com.pa.lcr.lcp.storage.RegisterProductStore(requireContext());
+            for (com.pa.lcr.lcp.storage.RegisterProductStore.Row r : st.getAll(serialFromArgs.trim(), node)) {
+                if (r.noteIdx == idx) return r.toSpinnerLabel();
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     String produitRegistreReel(String woNum) {
         String spin = (spnProduct != null && spnProduct.getText() != null) ? spnProduct.getText().toString().trim() : "";
+        String libelleNum = libelleProduitPourNumero(spin);
+        if (libelleNum != null && !libelleNum.isEmpty()) spin = libelleNum;
         try {
             java.util.List<String> table = produitsRegistrePourSimplifie();
             if (table.isEmpty()) return spin;
