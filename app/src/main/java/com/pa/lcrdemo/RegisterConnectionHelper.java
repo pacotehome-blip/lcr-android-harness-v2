@@ -1158,7 +1158,7 @@ public class RegisterConnectionHelper {
     private static final long ATTENTE_INIT_AVANT_DIAG_MS = 30_000L;
 
     /**
-     * Vrai si la séquence d'initialisation (runInitSequence) de l'onglet de CE registre tourne. Le registre est
+     * Vrai si la séquence d'initialisation (runInitSequence) ou le scan des produits de CE registre tourne. Le registre est
      * reconnu par son node et, si les deux sont connus, par son #série ; un onglet sans arguments n'est pas retenu.
      */
     private boolean initEnCoursPourRegistre(String serialId, int node) {
@@ -1174,6 +1174,15 @@ public class RegisterConnectionHelper {
                         && !sTab.equals(serialId)) continue;
                 return true;
             }
+        } catch (Exception ignored) {}
+        // ✅ AJOUTÉ (21 déc 2026, export Support 11:35 — le diagnostic a attendu 3 s puis fermé le lien à 11:31:07 alors que
+        // le scan des produits tournait encore : INIT passe à l'étape suivante après 5 s même si le scan n'est pas fini, donc
+        // initSequenceRunning retombe à false AVANT la fin du scan). DeliveryController.scanInProgress est posé pendant
+        // tout lancerScanProduits() (et retiré dans son finally) : on l'attend aussi.
+        try {
+            com.pa.lcr.lcp.DeliveryController dc =
+                    com.pa.lcr.lcp.RegisterSessionManager.get(activity).resolveOrCreateForNode(node, 255);
+            if (dc != null && dc.scanInProgress) return true;
         } catch (Exception ignored) {}
         return false;
     }
