@@ -355,7 +355,17 @@ private void reproEvent(String level, String type, String message, JSONObject da
         }
         return withLcpLock(() -> link.opGetMachineStatus());
     }
-    private byte[] lcpGetField(int field) throws Exception { return withLcpLock(() -> link.opGetField(field)); }
+    // ✅ CORRIGÉ (21 déc 2026, demande Paul — « il ne connecte plus aussi rapidement ») — export Support 12:04 : le compteur
+    // consecutiveRetryishTimeouts n'était remis à zéro que sur une erreur d'un AUTRE type, jamais sur une lecture réussie hors
+    // livraison. Les 0x26 de l'initialisation (statut ~toutes les 8 s) s'additionnaient donc même entre des lectures réussies :
+    // 4 timeouts entre 11:59:36 et 11:59:52, le 5e à 12:00:07 → shutdown(true) = le programme fermait lui-même un lien vivant
+    // (idem 12:00:31→12:00:59), puis diagnostic + BT-RESET + reconnexion. Une réponse valide du registre prouve que le lien est
+    // vivant : on remet le compteur à zéro. Une vraie coupure (5 timeouts SANS aucune réponse entre eux) est toujours détectée.
+    private byte[] lcpGetField(int field) throws Exception {
+        byte[] r = withLcpLock(() -> link.opGetField(field));
+        consecutiveRetryishTimeouts = 0;
+        return r;
+    }
     // ✅ AJOUTÉ (7 août 2026, demande Paul — "récupérer le firmware du
     // registre... dans le log du support") — passe par le même verrou LCP
     // partagé que toute autre transaction, même patron que les autres
