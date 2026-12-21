@@ -662,6 +662,20 @@ public class RegisterTabFragment extends Fragment {
     private volatile String initGuideMsgPourSimplifie = null;
     String getInitGuideMessagePourSimplifie() { return initGuideMsgPourSimplifie; }
 
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul) — ticket en attente OUI/NON pour la bande bleue de l'écran simplifié : 1 = oui, 0 = non,
+    // -1 = inconnu. Source : bit « ticket en attente » du dernier tick du contrôleur (aucun appel au registre), sinon la dernière
+    // valeur lue à la validation.
+    int getTicketEnAttentePourSimplifie() {
+        try {
+            DeliveryController c = controller;
+            if (c != null) {
+                int v = c.getTicketPendingConnu();
+                if (v >= 0) return v;
+            }
+        } catch (Throwable ignored) {}
+        return ticketPendingFlag;
+    }
+
     private void showInitGuide(String texteAmical) {
         if (ui == null) return;
         initGuideMsgPourSimplifie = texteAmical;

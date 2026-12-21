@@ -1655,6 +1655,13 @@ final class SimplifiedDriverOverlay {
                 titre = "En attente d’une livraison";
                 sous = btnRetourWO != null && btnRetourWO.getVisibility() == View.VISIBLE
                         ? "Appuyez sur Lancer la livraison." : "Le registre est connecté.";
+                // ✅ AJOUTÉ (21 déc 2026, demande Paul — « si on voit OUI on sait tout de suite qu'il faut faire une action de
+                // récupération ») — ticket en attente dans la bande bleue : OUI / NON (— si le registre ne l'a pas encore dit).
+                try {
+                    int tp = host.getTicketEnAttentePourSimplifie();
+                    sous += "\n" + (tp == 1 ? "Ticket en attente : OUI ⚠ — récupération requise"
+                            : tp == 0 ? "Ticket en attente : NON" : "Ticket en attente : —");
+                } catch (Throwable ignoredTp) {}
                 break;
             case PREP:
                 titre = "En préparation du démarrage…";

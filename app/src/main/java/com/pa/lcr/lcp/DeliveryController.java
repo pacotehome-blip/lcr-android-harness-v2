@@ -890,6 +890,14 @@ private void reproEvent(String level, String type, String message, JSONObject da
         return t != null ? t.delCode : 0;
     }
 
+    /** ✅ AJOUTÉ (21 déc 2026, demande Paul — « ticket en attente OUI/NON dans la bande bleue ») — bit « ticket en attente »
+     *  (delCode 0x0001) du dernier tick, SANS appel LCP : 1 = oui, 0 = non, -1 = inconnu (aucun tick ou delCode illisible). */
+    public int getTicketPendingConnu() {
+        LastTick t = lastTick;
+        if (t == null || t.delCode < 0) return -1;
+        return (t.delCode & DC_TICKET_PENDING) != 0 ? 1 : 0;
+    }
+
     /** ✅ AJOUTÉ (17 nov 2026) — dernier delStatus connu (0 si aucun tick). */
     public int getLastDelStatus() {
         LastTick t = lastTick;
