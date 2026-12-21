@@ -364,6 +364,45 @@ private void reproEvent(String level, String type, String message, JSONObject da
     private byte[] lcpGetField(int field) throws Exception {
         byte[] r = withLcpLock(() -> link.opGetField(field));
         consecutiveRetryishTimeouts = 0;
+        if (field == FIELD_GROSS_COUNT) {
+            lastGrossBytes = r; lastGrossBytesMs = System.currentTimeMillis();
+        } else if (field == FIELD_NET_COUNT && r != null && beI32(r) == 0 && compensationInactive()) {
+            return grossCommeNet();
+        }
+        return r;
+    }
+
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul — « je devrais avoir le net affiché, il me donne 0 tandis que le gross est 11.5 ») —
+    // preuve console (get 44 = 0x73 = 115, get 45 = 0, 12:25) : le registre n'a PAS de compensation en température (champ #57 = 0
+    // « None »). Selon la définition LCP des champs #44/#45, l'afficheur du registre montre alors GrossCount (#44) et NetCount (#45)
+    // reste à 0. Sans compensation, le net EST le gross : quand #57 = 0 et que #45 est à 0, la valeur « net » retournée à tout le
+    // programme (écran, résultat de livraison, envoi Dataverse) est celle de #44. Si #57 est illisible (-1) ou ≠ 0, rien ne change.
+    private volatile byte[] lastGrossBytes = null;
+    private volatile long lastGrossBytesMs = 0L;
+    private volatile int compTypeCache = -2;
+    private volatile long compTypeCacheMs = 0L;
+    private volatile boolean compInactiveLogged = false;
+
+    private boolean compensationInactive() {
+        long now = System.currentTimeMillis();
+        int t = compTypeCache;
+        if (t != -2 && now - compTypeCacheMs < (t >= 0 ? 60_000L : 15_000L)) return t == 0;
+        try { t = withLcpLock(() -> link.opGetCompensationType()); } catch (Exception e) { t = -1; }
+        compTypeCache = t; compTypeCacheMs = System.currentTimeMillis();
+        if (t == 0 && !compInactiveLogged) {
+            compInactiveLogged = true;
+            try { com.pa.lcr.lcp.log.LogBus.api(resolveLcpNode(), "[NET=GROSS] compensation #57 = 0 (None) — le registre n'a pas de net "
+                + "compensé (#45 reste à 0) : le net affiché et enregistré est la valeur de #44"); } catch (Exception ignoredLb) {}
+        }
+        if (t != 0) compInactiveLogged = false;
+        return t == 0;
+    }
+
+    private byte[] grossCommeNet() throws Exception {
+        byte[] g = lastGrossBytes;
+        if (g != null && System.currentTimeMillis() - lastGrossBytesMs < 2000L) return g;
+        byte[] r = withLcpLock(() -> link.opGetField(FIELD_GROSS_COUNT));
+        lastGrossBytes = r; lastGrossBytesMs = System.currentTimeMillis();
         return r;
     }
     // ✅ AJOUTÉ (7 août 2026, demande Paul — "récupérer le firmware du
@@ -1255,7 +1294,7 @@ private void reproEvent(String level, String type, String message, JSONObject da
             int digits = (cachedDigits >= 0) ? cachedDigits : 1;
             double scale = Math.pow(10, digits);
             int g = beI32(withLcpLock(() -> link.opGetField(FIELD_GROSS_COUNT)));
-            int n = beI32(withLcpLock(() -> link.opGetField(FIELD_NET_COUNT)));
+            int n = beI32(lcpGetField(FIELD_NET_COUNT));
             double netL   = n / scale;
             double grossL = g / scale;
             lastCycleOkMs = System.currentTimeMillis();   // ✅ 12 nov 2026 — le registre a répondu au cycle net/gross
