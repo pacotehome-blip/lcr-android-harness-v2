@@ -614,6 +614,35 @@ public class RegisterConnectionHelper {
             }
         }, "diag-chien-de-garde").start();
 
+        // ✅ AJOUTÉ (21 déc 2026, demande Paul — export Support du 21 déc. 10:18 : « Queued timeout last=0x26 » puis
+        // « Transport not open ») — le diagnostic partait (CONNEXION-LONGUE > 6 s) pendant que la séquence d'initialisation
+        // (INIT 1/7…7/7) et le scan des produits (SCAN-AUTO) utilisaient déjà le lien. Leurs requêtes en file (rc=0x26)
+        // faisaient paraître le lien « mort » à la sonde de findAliveTransportForSerial() ci-dessous, donc l'étape 1
+        // (fermeture BT) et BT-RESET le coupaient sous leurs pieds. On attend ici la fin de l'initialisation de CE registre
+        // (30 s au plus, annulable) AVANT d'évaluer les gardes suivantes : le lien est alors calme et la sonde juste.
+        try {
+            final long debutAttenteInit = System.currentTimeMillis();
+            boolean attenteLoguee = false;
+            while (initEnCoursPourRegistre(fSerialIdFinal, fNodeFinal)
+                    && System.currentTimeMillis() - debutAttenteInit < ATTENTE_INIT_AVANT_DIAG_MS
+                    && !annule[0]) {
+                if (!attenteLoguee) {
+                    attenteLoguee = true;
+                    try { com.pa.lcr.lcp.log.LogBus.api(fNodeFinal, "[DIAG-ATTENTE] initialisation du registre en cours — le diagnostic attend"
+                            + " (pas de fermeture BT ni de BT-RESET pendant INIT/SCAN, " + (ATTENTE_INIT_AVANT_DIAG_MS / 1000) + " s au plus)"); } catch (Exception ignoredLb) {}
+                }
+                Thread.sleep(300);
+            }
+            if (attenteLoguee) {
+                boolean encore = initEnCoursPourRegistre(fSerialIdFinal, fNodeFinal);
+                try { com.pa.lcr.lcp.log.LogBus.api(fNodeFinal, "[DIAG-ATTENTE] "
+                        + (encore ? "initialisation toujours en cours après " + (ATTENTE_INIT_AVANT_DIAG_MS / 1000) + " s — le diagnostic continue"
+                                  : "initialisation terminée après " + ((System.currentTimeMillis() - debutAttenteInit) / 1000) + " s — le diagnostic continue")); } catch (Exception ignoredLb) {}
+            }
+        } catch (InterruptedException ieAttente) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignoredAttente) {}
+
         // ✅ Vérifier si livraison active avant de déconnecter
         boolean livraisonActive = false;
         try {
@@ -1124,6 +1153,30 @@ public class RegisterConnectionHelper {
     private static final long RESET_AUTO_MIN_MS = 3 * 60 * 1000L;
     /** Durée max d'un diagnostic de connexion avant suppression automatique du tab. */
     private static final long DIAGNOSTIC_BOUCLE_MS = 2 * 60 * 1000L;
+
+    /** Attente maximale de la fin de runInitSequence() avant que le diagnostic touche au lien BT (21 déc 2026). */
+    private static final long ATTENTE_INIT_AVANT_DIAG_MS = 30_000L;
+
+    /**
+     * Vrai si la séquence d'initialisation (runInitSequence) de l'onglet de CE registre tourne. Le registre est
+     * reconnu par son node et, si les deux sont connus, par son #série ; un onglet sans arguments n'est pas retenu.
+     */
+    private boolean initEnCoursPourRegistre(String serialId, int node) {
+        try {
+            for (androidx.fragment.app.Fragment f : activity.getSupportFragmentManager().getFragments()) {
+                if (!(f instanceof RegisterTabFragment)) continue;
+                RegisterTabFragment tab = (RegisterTabFragment) f;
+                if (!tab.initSequenceRunning.get()) continue;
+                android.os.Bundle a = tab.getArguments();
+                if (a == null || a.getInt("node", -1) != node) continue;
+                String sTab = a.getString("serial", "");
+                if (serialId != null && !serialId.isEmpty() && sTab != null && !sTab.isEmpty()
+                        && !sTab.equals(serialId)) continue;
+                return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
 
     private void afficherEchec(
             android.app.AlertDialog dlgPrev,
