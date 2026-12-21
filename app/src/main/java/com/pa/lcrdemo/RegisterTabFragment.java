@@ -675,6 +675,14 @@ public class RegisterTabFragment extends Fragment {
         });
     }
 
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul — « le défilement continue "Application du produit et du preset du dernier ticket" ») —
+    // ce message était posé par le scan des produits mais aucun code ne l'effaçait : il restait sous la bande bleue indéfiniment.
+    // Efface le message SEULEMENT s'il est encore celui-là (ne touche pas à un message plus récent du guide d'init).
+    private static final String MSG_GUIDE_DERNIER_TICKET = "Application du produit et du preset du dernier ticket...";
+    private void fadeOutInitGuideSiMessage(String texte) {
+        if (texte != null && texte.equals(initGuideMsgPourSimplifie)) fadeOutInitGuide();
+    }
+
     private void fadeOutInitGuide() {
         if (ui == null) return;
         ui.postDelayed(() -> {
@@ -9194,7 +9202,9 @@ public class RegisterTabFragment extends Fragment {
                     // recherche (lastResultJson puis delivery_summary),
                     // pour que l'utilisateur voie ce qui se passe pendant
                     // le délai, au lieu de rien du tout.
-                    showInitGuide("Application du produit et du preset du dernier ticket...");
+                    showInitGuide(MSG_GUIDE_DERNIER_TICKET);
+                    // Garde-fou : si le scan ne se termine jamais, le message s'efface quand même après 15 s.
+                    try { ui.postDelayed(() -> fadeOutInitGuideSiMessage(MSG_GUIDE_DERNIER_TICKET), 15_000L); } catch (Throwable ignoredGf) {}
                     try {
                         String lrj = com.pa.lcrdemo.DeepLinkHandler.lastResultJson;
                         if (lrj != null) {
@@ -9230,6 +9240,14 @@ public class RegisterTabFragment extends Fragment {
                         }
                     }
                 }
+                // ✅ AJOUTÉ (21 déc 2026, demande Paul — « il faut qu'il indique dans Support que le produit du ticket ne correspond pas
+                // au produit dans le registre ») — aucun produit de ticket exploitable (ticket absent de l'environnement actif, d'un autre
+                // environnement, ou illisible) : le produit du registre ne peut pas être confirmé par le ticket. Trace visible dans Support.
+                if (matchRef[0] == -1 && propaneRef[0] == -1 && lastTicketIdx == -1) {
+                    LogBus.api(node, "[PRODUIT-TICKET] ⚠ le produit du dernier ticket (n° " + (ticketPourScan == null || ticketPourScan.trim().isEmpty() ? "illisible" : ticketPourScan.trim())
+                            + ") ne correspond pas au produit du registre : ce ticket est absent de l'environnement actif (ticket d'un autre environnement "
+                            + "ou inconnu) — aucun produit ni preset restauré, le produit du registre est conservé tel quel");
+                }
                 final int lastTicketIdxFinal = lastTicketIdx;
                 final double presetDuTicketFinal = presetDuTicketPourApplication[0];
                 final int idxSelectionne = matchRef[0] > 0 ? matchRef[0] : (propaneRef[0] > 0 ? propaneRef[0] : lastTicketIdxFinal);
@@ -9262,6 +9280,7 @@ public class RegisterTabFragment extends Fragment {
                         }
                     } finally {
                         if (btnScanProducts != null) { btnScanProducts.setEnabled(true); btnScanProducts.setText("🔍 Scan produits"); }
+                        fadeOutInitGuideSiMessage(MSG_GUIDE_DERNIER_TICKET);
                     }
                 });
                 return; // succès — sort complètement, pas besoin de réessayer
@@ -9277,6 +9296,7 @@ public class RegisterTabFragment extends Fragment {
                 ui.post(() -> {
                     if (txtLive != null) txtLive.setText("❌ Scan ERR: " + e.getMessage());
                     if (btnScanProducts != null) { btnScanProducts.setEnabled(true); btnScanProducts.setText("🔍 Scan produits"); }
+                    fadeOutInitGuideSiMessage(MSG_GUIDE_DERNIER_TICKET);
                 });
                 return;
             }
