@@ -142,6 +142,31 @@ final class SimplifiedDriverOverlay {
     private boolean connexionLongueSignalee = false;
     private static final long CONNEXION_LONGUE_MS = 6000L;   // alerte demandée par le diagnostic, tenue jusqu'au retour du registre
 
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul — « je veux corriger la connexion ») — export Support 11:30 et 11:42 : le registre était
+    // déjà CONNECTÉ (session vivante) mais le texte LIVE restait sur « Connexion au registre… » pendant que l'initialisation
+    // (INIT 1/7…7/7, ~11 à 35 s à cause des rc=0x26) se terminait. Après 6 s, CONNEXION-LONGUE lançait donc reconnectFromDialog()
+    // = diagnostic = fermeture du lien BT + BT-RESET + nouvelle recherche + « Controller mort détecté — recréation forcée » +
+    // deuxième initialisation : chaque cycle est une nouvelle demande de connexion au registre. Si la session du registre est vivante,
+    // la lenteur est celle de l'initialisation, pas une perte de lien : on n'alerte pas et on ne reconnecte pas. Limite : 45 s depuis le
+    // début de « Connexion… », après quoi le comportement d'avant reprend (alerte + reconnexion).
+    private static final long CONNEXION_VIVANTE_MAX_MS = 45_000L;
+    private long dernierLogConnexionVivanteMs = 0L;
+
+    private boolean sessionVivanteEnAttenteDeLive(long maintenantC) {
+        try {
+            if (maintenantC - connexionDepuisMs > CONNEXION_VIVANTE_MAX_MS) return false;
+            if (!host.sessionVivantePourSimplifie()) return false;
+            if (maintenantC - dernierLogConnexionVivanteMs > 15_000L) {
+                dernierLogConnexionVivanteMs = maintenantC;
+                try { com.pa.lcr.lcp.log.LogBus.api(0, "[CONNEXION-LONGUE] ignorée — le registre est déjà connecté (session vivante), "
+                    + "l'initialisation se termine : ni alerte ni reconnexion (limite " + (CONNEXION_VIVANTE_MAX_MS / 1000) + " s)"); } catch (Throwable ignoredLb) {}
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     static boolean signalerEchecDiagnostic(String resume, String cause) {
         SimplifiedDriverOverlay o = courant != null ? courant.get() : null;
         if (adminUnlocked) return false;
@@ -1397,7 +1422,8 @@ final class SimplifiedDriverOverlay {
             long maintenantC = android.os.SystemClock.elapsedRealtime();
             if (connexionDepuisMs == 0L) {
                 connexionDepuisMs = maintenantC;
-            } else if (!connexionLongueSignalee && maintenantC - connexionDepuisMs > CONNEXION_LONGUE_MS && !adminUnlocked) {
+            } else if (!connexionLongueSignalee && maintenantC - connexionDepuisMs > CONNEXION_LONGUE_MS && !adminUnlocked
+                    && !sessionVivanteEnAttenteDeLive(maintenantC)) {
                 connexionLongueSignalee = true;
                 if (!echecForce) {
                     echecForce = true;
