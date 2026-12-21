@@ -364,6 +364,7 @@ private void reproEvent(String level, String type, String message, JSONObject da
     private byte[] lcpGetField(int field) throws Exception {
         byte[] r = withLcpLock(() -> link.opGetField(field));
         consecutiveRetryishTimeouts = 0;
+        busyDepuisMs = 0L;
         if (field == FIELD_GROSS_COUNT) {
             lastGrossBytes = r; lastGrossBytesMs = System.currentTimeMillis();
         } else if (field == FIELD_NET_COUNT && r != null && beI32(r) == 0 && compensationInactive()) {
@@ -379,6 +380,9 @@ private void reproEvent(String level, String type, String message, JSONObject da
     // programme (écran, résultat de livraison, envoi Dataverse) est celle de #44. Si #57 est illisible (-1) ou ≠ 0, rien ne change.
     private volatile byte[] lastGrossBytes = null;
     private volatile long lastGrossBytesMs = 0L;
+    private volatile long busyDepuisMs = 0L;
+    private volatile long dernierLogBusyMs = 0L;
+    private static final long BUSY_MAX_AVANT_ESCALADE_MS = 180_000L;
     private volatile int compTypeCache = -2;
     private volatile long compTypeCacheMs = 0L;
     private volatile boolean compInactiveLogged = false;
@@ -3707,6 +3711,25 @@ try {
         if ("requestLiveSample".equals(ctx)) return;
 
         if (hardFatal) { shutdown(true); return; }
+        if (retryish && msg.contains("Queued timeout")) {
+            // ✅ AJOUTÉ (21 déc 2026, demande Paul — « je veux être capable de faire une nouvelle livraison sans imprimante ») — export
+            // Support 13:50:04–13:50:12 et 13:51:08 : 5 « Queued timeout last=0x26 » de suite déclaraient « Registre déconnecté » et
+            // fermaient le lien alors que le registre répondait à chaque requête (0x26 = REQUEST_QUEUED = il est vivant, simplement
+            // occupé avec son imprimante). Un registre occupé n'est pas un registre perdu : ces timeouts ne comptent plus vers la
+            // déconnexion. Limite de sécurité : après 3 min SANS aucune réponse utile (lcpGetField remet busyDepuisMs à zéro), l'ancien
+            // comportement reprend. Le silence complet (« Timeout waiting LCP response ») et les erreurs de transport comptent comme avant.
+            long nowBusy = System.currentTimeMillis();
+            if (busyDepuisMs == 0L) busyDepuisMs = nowBusy;
+            if (nowBusy - busyDepuisMs < BUSY_MAX_AVANT_ESCALADE_MS) {
+                consecutiveRetryishTimeouts = 0;
+                if (nowBusy - dernierLogBusyMs > 30_000L) {
+                    dernierLogBusyMs = nowBusy;
+                    try { com.pa.lcr.lcp.log.LogBus.api(resolveLcpNode(), "[REGISTRE-OCCUPÉ] rc=0x26 depuis " + ((nowBusy - busyDepuisMs) / 1000)
+                        + " s (" + ctx + ") — le registre répond, il est occupé : aucune déconnexion déclarée"); } catch (Exception ignoredLb) {}
+                }
+                return;
+            }
+        }
         if (retryish) {
             // ✅ FIX : escalade vers une vraie déconnexion après trop
             // d'échecs consécutifs — sinon softResync() se répète à l'infini

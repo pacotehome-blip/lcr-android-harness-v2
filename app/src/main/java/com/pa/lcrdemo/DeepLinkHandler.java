@@ -135,7 +135,6 @@ public class DeepLinkHandler {
         android.util.Log.i(TAG, "Deep link reçu: " + data.toString());
 
         if ("ping".equals(host)) {
-            try { com.pa.lcr.lcp.storage.DeeplinkHistoriqueStore.enregistrer(activity, data.toString(), host, "", "", "", ""); } catch (Throwable ignored) { }
             android.util.Log.i(TAG, "Ping reçu — réponse OK");
             activity.toast("✅ LCR Deep Link OK — ping reçu");
             retournerFieldService("ping", "", "ok", null);
@@ -155,7 +154,6 @@ public class DeepLinkHandler {
             if (orgUrlTot != null && !orgUrlTot.isEmpty()) {
                 com.pa.lcrdemo.config.LcrConfig.applyFromOrgUrl(activity, orgUrlTot);
             }
-            try { com.pa.lcr.lcp.storage.DeeplinkHistoriqueStore.enregistrer(activity, data.toString(), host, woNum, serialId, btMac, orgUrlTot); } catch (Throwable ignored) { }
 
             // ✅ AJOUTÉ (4 sept 2026, demande Paul — "s'il y a une
             // livraison pending tout est arrêté, cette partie doit être
@@ -1854,11 +1852,7 @@ public class DeepLinkHandler {
                 // 10s). Une simple lenteur temporaire de communication LCP
                 // (pas un vrai registre réinitialisé) aurait causé un
                 // faux refus. 3 tentatives, court délai, avant de refuser.
-                String saleRaw = null;
-                for (int retrySale = 0; retrySale < 3 && saleRaw == null; retrySale++) {
-                    try { saleRaw = controllerOneshot.api_readSaleNumberRaw(); } catch (Exception ignoredSale) {}
-                    if (saleRaw == null && retrySale < 2) { try { Thread.sleep(300); } catch (Exception ignored) {} }
-                }
+                String saleRaw = lireSaleNumberAvecAttente(controllerOneshot, node, "lancerLivraison");
                 boolean saleOk = saleRaw != null && !saleRaw.trim().isEmpty() && !"0".equals(saleRaw.trim());
                 String ticketDejaConnu = (tabArmRef != null) ? tabArmRef.getLastKnownTicketNo() : null;
                 boolean ticketOk = ticketDejaConnu != null && !ticketDejaConnu.trim().isEmpty();
@@ -2794,11 +2788,7 @@ public class DeepLinkHandler {
                         try {
                             com.pa.lcr.lcp.DeliveryController controllerPreArm2 =
                                 com.pa.lcr.lcp.RegisterSessionManager.get(activity).getController(fTransportKey, node);
-                            String saleRaw2 = null;
-                            for (int retrySale2 = 0; retrySale2 < 3 && saleRaw2 == null; retrySale2++) {
-                                try { saleRaw2 = (controllerPreArm2 != null) ? controllerPreArm2.api_readSaleNumberRaw() : null; } catch (Exception ignoredSale2b) {}
-                                if (saleRaw2 == null && retrySale2 < 2) { try { Thread.sleep(300); } catch (Exception ignored) {} }
-                            }
+                            String saleRaw2 = lireSaleNumberAvecAttente(controllerPreArm2, node, "connectBtByMacAndOpenTab");
                             boolean saleOk2 = saleRaw2 != null && !saleRaw2.trim().isEmpty() && !"0".equals(saleRaw2.trim());
                             if (!saleOk2) {
                                 android.util.Log.w(TAG, "connectBtByMacAndOpenTab: REFUS armement — sale_number non lisible");
@@ -4723,6 +4713,39 @@ public class DeepLinkHandler {
         return tab;
     }
 
+
+    // ✅ AJOUTÉ (21 déc 2026, demande Paul — « je veux être capable de faire une nouvelle livraison sans imprimante ») — export Support
+    // 13:49–13:57 : imprimante éteinte, le registre (mode ticket #37 = 1) reste en END_DELIVERY et répond « occupé » (0x26) à ~92 % des
+    // requêtes, par petites rafales de réponses normales environ toutes les 30 s. Les anciens 3 essais espacés de 300 ms (≈ 1 s) tombaient
+    // entre deux rafales : armement refusé (erreur_sale_number_indisponible) et retour à Field Service. Les écritures et commandes
+    // (délai 30 s) passaient déjà ; seule cette pré-lecture était trop courte. Attend maintenant jusqu'à 40 s une lecture valide.
+    private static final long ATTENTE_SALE_NUMBER_MAX_MS = 40_000L;
+
+    private String lireSaleNumberAvecAttente(com.pa.lcr.lcp.DeliveryController c, int nodeLog, String origine) {
+        if (c == null) return null;
+        final long debut = System.currentTimeMillis();
+        long dernierLog = 0L;
+        String saleRaw = null;
+        while (true) {
+            try { saleRaw = c.api_readSaleNumberRaw(); } catch (Exception ignoredSale) { saleRaw = null; }
+            if (saleRaw != null && !saleRaw.trim().isEmpty() && !"0".equals(saleRaw.trim())) {
+                long att = System.currentTimeMillis() - debut;
+                if (att > 2000L) {
+                    try { com.pa.lcr.lcp.log.LogBus.api(nodeLog, "[ARMEMENT] sale_number lu après " + (att / 1000) + " s d'attente (registre occupé) — armement poursuivi (" + origine + ")"); } catch (Throwable ignoredLb) {}
+                }
+                return saleRaw;
+            }
+            long ecoule = System.currentTimeMillis() - debut;
+            if (ecoule >= ATTENTE_SALE_NUMBER_MAX_MS) break;
+            if (ecoule - dernierLog >= 10_000L) {
+                dernierLog = ecoule;
+                try { com.pa.lcr.lcp.log.LogBus.api(nodeLog, "[ARMEMENT] registre occupé (rc=0x26) — attente du sale_number avant d'armer (" + (ecoule / 1000)
+                    + " s / " + (ATTENTE_SALE_NUMBER_MAX_MS / 1000) + " s) — " + origine); } catch (Throwable ignoredLb) {}
+            }
+            try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+        }
+        return saleRaw;
+    }
 
     private void retournerFieldService(String woNum, String woIdGuid,
                                         String status, String extraJson) {
